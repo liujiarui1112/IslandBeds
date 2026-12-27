@@ -53,9 +53,11 @@ quick-bridge:
 
 # 倍率只影响资源生成。以游戏刻累计进度，不提前取整。正常 TPS 下每秒为 20 刻。
 resources:
-  # 基地铁金、公共钻石均为 1.5 倍。绿宝石（中岛和升级后基地）按 1 倍基准。
+  # 基地铁金、公共钻石均为 1.5 倍。绿宝石按 0.5 倍生成。
   multiplier: 1.5
-  emerald-multiplier: 1.0
+  # 中岛 I～III 每 112、80、56 秒一颗。基地熔炉 III、IV 每 120、60 秒一颗。
+  # 旧配置仅有 emerald-multiplier 时读取其一半，明确设置 emerald-rate 后直接采用新值。
+  emerald-rate: 0.5
   # 以下是应用倍率之前的基准值。等级 I、II、III 分别对应数组的三个数字。
   iron-ticks: 10
   gold-ticks: 100

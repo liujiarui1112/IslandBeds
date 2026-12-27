@@ -44,12 +44,22 @@ final class Template extends ChunkGenerator {
     }
     CenterZone center(Field map){
         var zone=new CenterZone(map.id());
-        boolean[] solid=new boolean[palette.length];
-        for(int i=0;i<solid.length;i++)solid[i]=palette[i].getMaterial().isSolid();
+        boolean[] solid=new boolean[palette.length],walkable=new boolean[palette.length],passable=new boolean[palette.length];
+        for(int i=0;i<solid.length;i++){
+            Material m=palette[i].getMaterial();
+            String n=m.name();
+            solid[i]=m.isSolid();
+            // Eastwood spawns on carpet. Ground decorations below knee height
+            // and vegetation must not seal the way out of a base.
+            passable[i]=n.endsWith("_CARPET")||n.endsWith("_TORCH")||m==Material.TORCH||
+                    m==Material.SHORT_GRASS||m==Material.TALL_GRASS||m==Material.DEAD_BUSH||
+                    n.endsWith("_WALL_SIGN");
+            walkable[i]=solid[i]&&!n.endsWith("_FENCE")&&!n.endsWith("_WALL")&&!n.endsWith("_PANE");
+        }
         for(var e:chunks.entrySet()){
             int x=(e.getKey()>>16)*16,z=(short)(int)e.getKey()*16;
-            for(int v:e.getValue())if((v>>>24)<y-3)
-                zone.sample(x+((v>>>16)&15),v>>>24,z+((v>>>20)&15),solid[v&65535]);
+            for(int v:e.getValue())if((v>>>24)<y-3&&!passable[v&65535])
+                zone.sample(x+((v>>>16)&15),v>>>24,z+((v>>>20)&15),solid[v&65535],walkable[v&65535]);
         }
         zone.finish(map.emeralds(),10);
         return zone;

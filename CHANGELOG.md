@@ -1,5 +1,9 @@
 # 更新记录
 
+## [v1.3.3](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.3.3)
+
+改进中岛清路，按有效队伍保留最多三条连通路线，并处理近距离火球命中。
+
 ## [v1.3.2](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.3.2)
 
 拆分工程师助手清理敌方建筑与修补己方建筑的范围判断。

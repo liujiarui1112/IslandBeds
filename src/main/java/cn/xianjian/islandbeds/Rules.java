@@ -46,8 +46,14 @@ final class Rules {
         rotation = List.copyOf(new LinkedHashSet<>(cfg.getStringList("rotation")));
         if (rotation.isEmpty() || !MAPS.containsAll(rotation)) throw new IllegalArgumentException("rotation 含未知地图或为空");
         multiplier = cfg.getDouble("resources.multiplier");
-        emeraldMultiplier = cfg.getDouble("resources.emerald-multiplier");
-        if (!(emeraldMultiplier >= 0.01 && emeraldMultiplier <= 20)) throw new IllegalArgumentException("resources.emerald-multiplier 应在 0.01 至 20 之间");
+        // Paper supplies the new bundled defaults even on older installations.
+        // Inspect explicit keys so a JAR-only upgrade halves the old rate exactly
+        // once without rewriting the operator's YAML or compounding on restart.
+        boolean legacyEmerald=cfg.contains("resources.emerald-multiplier",true)
+                && !cfg.contains("resources.emerald-rate",true);
+        emeraldMultiplier=legacyEmerald ? cfg.getDouble("resources.emerald-multiplier")*.5
+                : cfg.getDouble("resources.emerald-rate",.5);
+        if (!(emeraldMultiplier >= .005 && emeraldMultiplier <= 20)) throw new IllegalArgumentException("resources.emerald-rate 应在 0.005 至 20 之间");
         emeraldSpeed=Math.round(UNIT*emeraldMultiplier);
         if (!(multiplier >= 0.01 && multiplier <= 20)) throw new IllegalArgumentException("resources.multiplier 应在 0.01 至 20 之间");
         iron = number(cfg,"resources.iron-ticks",1,72000);

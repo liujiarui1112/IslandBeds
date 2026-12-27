@@ -41,8 +41,9 @@ final class Powers {
         for(var p:game.map.emeralds())if(p.horizontal(pos)<1.9 && Math.abs(p.y()-pos.getY())<4)return false;
         return true;
     }
+    static boolean buildingBlock(Material mat){return BLOCKS.contains(mat);}
     boolean canPlace(Block b,Material mat,Player p){
-        if(!BLOCKS.contains(mat))return false;
+        if(!buildingBlock(mat))return false;
         if(!buildable(b)){
             Ui.bar(p,b.getY()>game.map.ceiling()?"§c已到搭建高度上限 "+game.map.ceiling():"§c这里是保护区或超出场地");
             return false;
@@ -132,6 +133,7 @@ final class Powers {
                 });
                 missiles.put(ball.getUniqueId(),new Missile(ball,f,game.age+125));
                 world.playSound(p.getLocation(),Sound.ENTITY_BLAZE_SHOOT,.7f,1.25f);
+                if(touchingOpponent(ball,f))impact(ball,ball.getLocation());
             }
             case "bridge","silverfish" -> {
                 if(f.eggUntil>game.age)return true;
@@ -207,6 +209,24 @@ final class Powers {
                 }
             }
         }
+    }
+    // Paper's ray clip finds an entry face. It can miss a shot that starts
+    // inside a target, including when the hit margin grows between two ticks.
+    // Only fill that gap; leave normal flight and block occlusion to the server.
+    private boolean touchingOpponent(LargeFireball ball,Fighter owner){
+        Vector point=ball.getLocation().toVector();
+        double margin=Math.clamp((ball.getTicksLived()-1)*.05,0,.3);
+        for(Fighter f:game.roster.values()){
+            if(f.team==owner.team||!game.canPlay(f)||f.protectedNow(game.age))continue;
+            Player target=f.online();
+            if(target==null||target.getWorld()!=world)continue;
+            var box=target.getBoundingBox();
+            if(box.contains(point))return true;
+            if(margin==0||!box.clone().expand(margin).contains(point))continue;
+            Vector step=ball.getVelocity();
+            if(step.lengthSquared()>1.0E-8 && box.rayTrace(point,step,step.length())!=null)return true;
+        }
+        return false;
     }
     void impact(Projectile projectile,Location hit){
         Missile m=missiles.remove(projectile.getUniqueId());if(m==null)return;
@@ -366,7 +386,8 @@ final class Powers {
             if(b.getType()!=e.getValue().data.getMaterial()||!b.getType().isSolid())continue;
             floor.put(pos(b),e.getValue().team.side);
         }
-        var keep=new BridgePaths(central,floor,game.map.bases()).preserve();
+        var homes=game.teams.values().stream().filter(t->t.starters>0&&!t.eliminated).map(t->t.base).toList();
+        var keep=new BridgePaths(central,floor,homes).preserve();
         // A scheduled cleanup never awards inventory or queues automatic rebuilding.
         repairs.keySet().removeIf(this::center);
         int count=0;
@@ -383,18 +404,23 @@ final class Powers {
             if(b.getType()==Material.WATER){b.setType(Material.AIR,false);count++;}
             it.remove();
         }
-        if(count>0)game.say("§b中岛清理 §8· §f移除 "+count+" 格，保留各队已有的通路。");
+        if(count>0)game.say("§b中岛清理 §8· §f移除 "+count+" 格，每队最多保留 3 条已接通的单格路。");
     }
     void tick(){
         if(game.age%CLEAN_TICKS==0)cleanCenter();
         else if(game.age%CLEAN_TICKS==CLEAN_TICKS-200&&
             (placed.stream().anyMatch(this::center)||water.stream().anyMatch(this::center)))
-            game.say("§e10 秒后清理中岛及周边 10 格，每队仅保留一条已有通路。");
+            game.say("§e10 秒后清理中岛及周边 10 格，每队最多保留 3 条从出生岛接通中岛的单格路。");
         maintain();
-        for(var it=missiles.values().iterator();it.hasNext();){
-            Missile m=it.next();
+        // A hit removes the current missile, and a final kill can end the match.
+        if(!missiles.isEmpty())for(Missile m:List.copyOf(missiles.values())){
             if(game.age>=m.expires||!m.projectile.isValid()||!game.map.inBounds(m.projectile.getLocation())){
-                m.projectile.remove();it.remove();continue;
+                missiles.remove(m.projectile.getUniqueId());m.projectile.remove();continue;
+            }
+            if(m.projectile instanceof LargeFireball ball && touchingOpponent(ball,m.owner)){
+                impact(ball,ball.getLocation());
+                if(game.phase!=Match.Phase.RUNNING)return;
+                continue;
             }
             if(m.projectile instanceof Egg)bridge(m.projectile,m.owner);
         }

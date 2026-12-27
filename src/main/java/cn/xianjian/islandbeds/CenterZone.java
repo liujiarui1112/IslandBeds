@@ -16,11 +16,14 @@ final class CenterZone {
         return (x+R)*W+z+R;
     }
     void sample(int x,int y,int z,boolean solid){
+        sample(x,y,z,solid,solid);
+    }
+    void sample(int x,int y,int z,boolean solid,boolean walkable){
         int k=index(x,z);
         if(k==W*W||y<0)return;
         occupied.computeIfAbsent(k,i->new BitSet()).set(y);
         if(!solid)return;
-        solids.computeIfAbsent(k,i->new BitSet()).set(y);
+        if(walkable)solids.computeIfAbsent(k,i->new BitSet()).set(y);
         // The elevated crane booms in Build Site project all the way toward home bases.
         // In Eastwood permanent diagonal walkways touch the four diamond islands.
         if(name.equals("build-site")&&y>80)return;
@@ -63,6 +66,9 @@ final class CenterZone {
     }
     boolean inside(int x,int z){return zone.get(index(x,z));}
     boolean middle(int x,int z){return core.get(index(x,z));}
+    boolean occupied(int x,int y,int z){
+        var f=occupied.get(index(x,z));return f!=null&&y>=0&&f.get(y);
+    }
     boolean clear(int x,int y,int z){
         var bs=occupied.get(index(x,z));return bs==null||!bs.get(y+1)&&!bs.get(y+2);
     }

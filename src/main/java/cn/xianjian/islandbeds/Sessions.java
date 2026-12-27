@@ -102,7 +102,10 @@ final class Sessions {
         p.getInventory().clear();p.getInventory().setArmorContents(new ItemStack[4]);
         p.getInventory().setItemInOffHand(null);p.getInventory().setHeldItemSlot(0);
         p.clearActivePotionEffects();p.setInvisible(false);
-        p.setGlowing(false);p.setInvulnerable(false);p.setCollidable(false);p.setFallDistance(0);
+        p.setGlowing(false);p.setInvulnerable(false);p.setFallDistance(0);
+        // Only live fighters can be hit by projectiles. Team rules and the
+        // collision listener handle pushing separately, including on respawn.
+        p.setCollidable(mode==GameMode.SURVIVAL);
         p.setFireTicks(0);p.setFreezeTicks(0);p.setRemainingAir(p.getMaximumAir());p.setArrowsInBody(0,false);
         p.setGameMode(mode);p.setWalkSpeed(.2f);p.setFlySpeed(.1f);
         if(mode!=GameMode.SPECTATOR){p.setFlying(false);p.setAllowFlight(false);}

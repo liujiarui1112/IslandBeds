@@ -1,5 +1,6 @@
 package cn.xianjian.islandbeds;
 
+import io.papermc.paper.event.entity.EntityCollideWithEntityEvent;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.*;
@@ -139,6 +140,14 @@ final class Events implements Listener {
         if(g!=null&&e.getAttacked() instanceof Player opponent&&g.spirits.duels.canHit(p,opponent))return;
         if(!active(p)||e.getAttacked() instanceof Player other&&!active(other))e.setCancelled(true);
     }
+    // Suppress body pushing only. Disabling collidability also makes live players
+    // invisible to Paper's native projectile hit test.
+    @EventHandler(ignoreCancelled=true)
+    public void playerCollision(EntityCollideWithEntityEvent e){
+        var pair=e.getEntities();
+        if(pair.getFirst() instanceof Player p && pair.getLast() instanceof Player && managed(p.getWorld()))
+            e.setCancelled(true);
+    }
     @EventHandler public void observerFlight(PlayerToggleFlightEvent e){
         var p=e.getPlayer();var g=game(p);
         if(g!=null&&!e.isFlying()&&g.spirits.observing(g.member(p)))e.setCancelled(true);
@@ -183,7 +192,12 @@ final class Events implements Listener {
         Block b=e.getClickedBlock();
         if(b!=null) {
             if((!p.isSneaking()||Ui.empty(e.getItem())&&b.getType()==Material.CHEST)&&m.openVault(p,f,b)){e.setCancelled(true);return;}
-            if((b.getType().asBlockType()!=null&&b.getType().asBlockType().isInteractable())||b.getType()==Material.CAKE||m.bedAt(b)!=null)
+            // Secondary use already bypasses the bed GUI. DENY on Paper 26.2
+            // returns before vanilla BlockItem placement, even while sneaking.
+            boolean bed=m.bedAt(b)!=null;
+            boolean cover=bed && p.isSneaking() && Powers.buildingBlock(e.getMaterial());
+            if(!cover && (bed || b.getType()==Material.CAKE ||
+                    b.getType().asBlockType()!=null&&b.getType().asBlockType().isInteractable()))
                 e.setUseInteractedBlock(Event.Result.DENY);
         }
         var item=e.getItem();if(Ui.empty(item))return;
