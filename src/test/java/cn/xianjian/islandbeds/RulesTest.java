@@ -15,23 +15,66 @@ final class RulesTest {
         }
         return new Rules(c);
     }
-    @Test void legalTeamSizesAndNoEmptyTeams() {
+    @Test void countdownOnlyShortensAndConsentIsForTwoToFour() throws Exception {
+        var r=defaults();
+        for(int n=0;n<=16;n++){
+            int limit=n<4?-1:n<8?1200:n<16?600:200;
+            assertEquals(n>=2&&n<=4,Rules.manual(n));
+            assertEquals(limit,r.countdown(n,-1));
+            for(int remaining=0;remaining<=1200;remaining++)
+                assertEquals(n<4?-1:Math.min(remaining,limit),r.countdown(n,remaining));
+        }
+        assertEquals(142,r.countdown(4,142));
+        assertEquals(-1,r.countdown(3,142));
+        assertEquals(1200,r.countdown(4,-1));
+    }
+    @Test void everySizeFromTwoToSixteenIsBalanced() {
         Random random=new Random(4433);
-        for(int n=4;n<=16;n++) for(int trial=0;trial<1000;trial++) {
+        for(int n=2;n<=16;n++) for(int trial=0;trial<1000;trial++) {
             var ids=IntStream.range(0,n).boxed().toList();
             var draw=Rules.distribute(ids,random);
             assertEquals(new HashSet<>(ids),draw.keySet());
             int[] counts=new int[4];
             draw.values().forEach(i->counts[i]++);
             Arrays.sort(counts);
-            assertTrue(counts[0]>=1&&counts[3]<=4&&counts[3]-counts[0]<=1);
+            assertTrue(counts[3]<=4&&counts[3]-counts[0]<=1);
+            assertEquals(Math.min(n,4),Arrays.stream(counts).filter(c->c>0).count());
+            if(n==2) assertArrayEquals(new int[]{0,0,1,1},counts);
+            if(n==3) assertArrayEquals(new int[]{0,1,1,1},counts);
             if(n==4) assertArrayEquals(new int[]{1,1,1,1},counts);
             if(n==16) assertArrayEquals(new int[]{4,4,4,4},counts);
         }
     }
     @Test void invalidRostersAreRejected(){
-        for(int n:List.of(0,1,2,3,17,20))assertThrows(IllegalArgumentException.class,()->Rules.distribute(IntStream.range(0,n).boxed().toList(),new Random()));
+        for(int n:List.of(0,1,17,20))assertThrows(IllegalArgumentException.class,()->Rules.distribute(IntStream.range(0,n).boxed().toList(),new Random()));
+        assertThrows(IllegalArgumentException.class,()->Rules.distribute(List.of(1,1),new Random()));
         assertThrows(IllegalArgumentException.class,()->Rules.distribute(List.of(1,1,2,3),new Random()));
+    }
+    @Test void lastFieldedTeamWinsWithoutWaitingForMemoryGames(){
+        for(var side:Side.values()){
+            for(int players=1;players<=4;players++){
+                int[] scores=new int[4];scores[side.ordinal()]=players;
+                assertEquals(new Rules.Outcome(true,side),Rules.outcome(scores,false));
+                for(int i=0;i<4;i++)if(i!=side.ordinal()){
+                    scores[i]=1;
+                    assertFalse(Rules.outcome(scores,false).finished());
+                    scores[i]=0;
+                }
+            }
+        }
+        assertEquals(new Rules.Outcome(true,null),Rules.outcome(new int[4],false));
+    }
+    @Test void timeLimitRequiresUniqueLeadAndDoesNotEndEarly(){
+        for(int r=0;r<=4;r++)for(int b=0;b<=4;b++)for(int g=0;g<=4;g++)for(int y=0;y<=4;y++){
+            int[] scores={r,b,g,y};
+            int best=Arrays.stream(scores).max().orElseThrow();
+            boolean tied=Arrays.stream(scores).filter(n->n==best).count()!=1;
+            var result=Rules.outcome(scores,true);
+            assertTrue(result.finished());
+            if(tied)assertNull(result.winner());
+            else assertEquals(best,scores[result.winner().ordinal()]);
+            assertEquals(Arrays.stream(scores).filter(n->n>0).count()<=1,Rules.outcome(scores,false).finished());
+        }
     }
     private int simulate(int period,long speed,int ticks) {
         var c=new Rules.Clock(); int n=0;
@@ -76,7 +119,7 @@ final class RulesTest {
         assertEquals(1,c.tick(240,Rules.UNIT));assertEquals(0,c.tick(240,Rules.UNIT));
     }
     @Test void requestedRotationOnly()throws Exception{
-        var r=defaults();assertEquals(4,Rules.MIN);assertEquals(16,Rules.CAP);
+        var r=defaults();assertEquals(2,Rules.MIN);assertEquals(16,Rules.CAP);
         assertEquals(List.of("jurassic","ashore","invasion","dreamgrove-v2","eastwood","build-site"),r.rotation);
     }
     @Test void quickBridgeSettingsAreSeparateFromEconomy()throws Exception{

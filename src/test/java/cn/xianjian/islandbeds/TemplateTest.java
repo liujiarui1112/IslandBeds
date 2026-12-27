@@ -41,16 +41,8 @@ final class TemplateTest {
         return blocks;
     }
     private Pos pos(Field.Point p){return new Pos(p.x(),(int)Math.floor(p.y()),p.z());}
-    @Test void lobbyLandingAndGate() throws Exception{
-        var blocks=read("lobby-v1");
-        assertTrue(blocks.size()>300000);
-        assertEquals("sea_lantern",blocks.get(new Pos(-9,66,0)));
-        for(int x=-26;x<=-23;x++)for(int z=-2;z<=2;z++){
-            assertNotNull(blocks.get(new Pos(x,69,z)));
-            assertNull(blocks.get(new Pos(x,70,z)));
-            assertNull(blocks.get(new Pos(x,71,z)));
-        }
-        for(int i=67;i<=71;i++)assertNull(blocks.get(new Pos(-9,i,0)));
+    @Test void hostLobbyIsNotPackaged(){
+        assertNull(getClass().getResource("/maps/lobby-v1.ibm"));
     }
     @Test void everyTeamAndResourceMatchesTerrain() throws Exception{
         Field[] maps;

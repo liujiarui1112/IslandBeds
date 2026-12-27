@@ -9,9 +9,11 @@ import org.bukkit.inventory.*;
 
 /** Owns the memory platforms, final stand and shared redemption ledger of a single match. */
 final class SpiritGames {
-    static final int GEM=2, PLAYER=4, TEAM=12;
+    static final int GEM=3, PLAYER=4, TEAM=12;
+    static final int ROSTER_BUTTON=11, TEAM_BUTTON=13, GEM_BUTTON=15, BACK_BUTTON=40;
     final Match game;
     final Map<UUID,SpiritRoom> rooms=new HashMap<>();
+    private final Map<UUID,Boolean> watching=new HashMap<>();
     SpiritGames(Match g){game=g;}
     boolean allowed(Fighter f){
         return game.phase==Match.Phase.RUNNING&&f!=null&&f.out&&!f.left&&!f.offline&&f.team!=null&&!f.team.eliminated
@@ -38,24 +40,52 @@ final class SpiritGames {
     }
     SpiritRoom room(Fighter f){return f==null?null:rooms.get(f.id);}
     boolean playing(Fighter f){var room=room(f);return room!=null&&room.present;}
+    boolean observing(Fighter f){return f!=null&&watching.containsKey(f.id);}
+    static ItemStack exchangeItem(){
+        return Ui.tag(Ui.icon(Material.ENDER_CHEST,"§d§l亡灵交易所","§f右键打开本队的交易所",
+            "§7复活队伍成员、复活床，或给予队友绿宝石","§7本队阵亡玩家共享灵能"),"spirits");
+    }
+    private void stopObserving(Player p,Fighter f){
+        Boolean visible=watching.remove(f.id);
+        if(visible!=null&&p!=null){
+            p.setVisibleByDefault(visible);
+            p.setInvisible(false);p.setInvulnerable(false);
+            p.setFlying(false);p.setAllowFlight(false);
+        }
+    }
     void enter(Player p,Fighter f){
         if(!allowed(f)){Ui.fail(p,"无床阵亡后才能参加记忆赛");return;}
+        stopObserving(p,f);
         var room=rooms.computeIfAbsent(f.id,id->new SpiritRoom(game,f));
         room.enter(p);
         game.panel(p);
     }
     void leave(Player p,Fighter f){
+        stopObserving(p,f);
         var r=room(f);if(r!=null)r.leave(p);
         if(p!=null&&p.getOpenInventory().getTopInventory().getHolder() instanceof Menu)p.closeInventory();
     }
     void observe(Player p,Fighter f,boolean ended){
         leave(p,f);
-        Sessions.clean(p,GameMode.SPECTATOR);
+        // Vanilla spectator mode consumes number keys. Use hidden flight for an eligible
+        // observer so that the exchange and the return book work with an unmodified client.
+        Sessions.clean(p,ended?GameMode.SPECTATOR:GameMode.ADVENTURE);
+        if(!ended){
+            watching.put(f.id,p.isVisibleByDefault());
+            p.setVisibleByDefault(false);p.setInvisible(true);p.setInvulnerable(true);
+            p.setAllowFlight(true);p.setFlying(true);
+            var inv=p.getInventory();
+            inv.setItem(6,Ui.tag(Ui.icon(Material.WRITABLE_BOOK,"§e返回记忆赛","§7右键返回场地，重新出题"),"back-puzzle"));
+            inv.setItem(8,exchangeItem());inv.setHeldItemSlot(8);
+        }
         game.plugin.sessions.warp(p,f.team.base.start(game.world).add(0,3,0));
-        if(!ended)Ui.say(p,"§7旁观中。§e/bw puzzle §7返回记忆赛，§e/bw soul §7兑换灵能。");
+        if(!ended)Ui.say(p,"§7旁观中。右键第 7 格返回记忆赛，第 9 格打开§d亡灵交易所§7。");
         game.panel(p);
     }
     void clear(){
+        for(UUID id:List.copyOf(watching.keySet())){
+            var f=game.roster.get(id);stopObserving(f.online(),f);
+        }
         for(var r:rooms.values())if(r.present)r.leave(r.f.online());
         rooms.clear();
     }
@@ -75,7 +105,7 @@ final class SpiritGames {
         if(!t.waitingForRevival){
             t.waitingForRevival=true;
             game.say(t.side.name+" §e全员阵亡，正在挑战记忆赛争取返场。");
-            game.teamMessage(t,"§d共享灵能 §f· 可持续闯关。"+(singles(t)>0?"4 点复活一人。":"")+
+            game.teamMessage(t,"§d共享灵能 §f· 场上仅剩一队时立即结算。"+(singles(t)>0?"4 点复活一人。":"")+
                 (canTeam(t)?(withBed()?"12 点恢复一心床和全队，每队限一次。":"12 点复活全队，不恢复床。"):""));
         }
         return true;
@@ -94,13 +124,13 @@ final class SpiritGames {
         String activity=r.next>0?"§e下一题准备中":r.preview?"§e观察   "+MemoryRound.seconds(r.round.observeUntil-game.age)+" 秒":
             "§b复原   "+MemoryRound.seconds(r.round.deadline-game.age)+" 秒  §f"+r.round.spent()+"/16";
         view.draw(p,t.side.name+"   §f羊毛记忆赛",
-            t.waitingForRevival?"§e全灭返场   §f可持续闯关":"§7队友在场   §a"+game.remaining(t)+" 人",
+            t.waitingForRevival?"§e场上仅剩一队即结算":"§7队友在场   §a"+game.remaining(t)+" 人",
             "§8─────────────",activity,"§d共享灵能    §f"+t.energy,
-            "§8─────────────","§f1～4 §7选色  §f右键 §7填色","§f左键 §7撤回  §f7 §7拼图面板","§f8 §7旁观      §f9 §7灵能兑换",
-            "§8─────────────","§d2   §a队伍箱 +1 绿宝石",canSingle()?"§d4   §f单人复活 §7每人一次":"§7已关闭单人复活",
+            "§8─────────────","§f1～4 §7选色  §f右键 §7填色","§f左键 §7撤回  §f7 §7拼图面板","§f8 §7旁观    §f9 §d亡灵交易所",
+            "§8─────────────","§d"+GEM+"   §a队伍箱 +1 绿宝石",canSingle()?"§d4   §f单人复活 §7每人一次":"§7已关闭单人复活",
             canTeam(t)?(withBed()?"§d12 §c一心床 §f全队限一次":"§d12 §f全队复活 §7不复床"):unavailable(t),
             !canSingle()?"§e仍可兑换绿宝石":f.singleRevival?"§7个人复活机会已用":"§a可选择自己复活",
-            "§7本局   §f"+Rules.time(game.age));
+            Ui.EXIT_LINE);
         return true;
     }
     /** Keep each candidate in the same cell for the life of the open menu. A second
@@ -115,22 +145,33 @@ final class SpiritGames {
             return slot>=20&&slot<20+people.size()?people.get(slot-20):null;
         }
     }
+    enum Page {
+        PUZZLE(54,"§8记忆赛   §5◆   4 × 4"),
+        EXCHANGE(27,"§5亡灵交易所"),
+        PLAYERS(45,"§5复活队伍成员   §8本队阵亡名单");
+        final int size;
+        final String title;
+        Page(int size,String title){this.size=size;this.title=title;}
+    }
     static final class Menu implements InventoryHolder {
         final UUID owner;
         final SpiritGames source;
-        final boolean puzzle;
+        final Page page;
         final Inventory inv;
         final RevivalChoices choices=new RevivalChoices();
-        Menu(SpiritGames source,Fighter f,boolean puzzle){
-            owner=f.id;this.source=source;this.puzzle=puzzle;
-            inv=Bukkit.createInventory(this,puzzle?54:36,Ui.c(puzzle?"§8记忆赛   §5◆   4 × 4":"§8灵能兑换   §5◆   全队共享"));
+        Menu(SpiritGames source,Fighter f,Page page){
+            owner=f.id;this.source=source;this.page=page;
+            inv=Bukkit.createInventory(this,page.size,Ui.c(page.title));
         }
         public Inventory getInventory(){return inv;}
     }
     void open(Player p,Fighter f,boolean puzzle){
+        show(p,f,puzzle?Page.PUZZLE:Page.EXCHANGE);
+    }
+    private void show(Player p,Fighter f,Page page){
         if(!allowed(f)){Ui.fail(p,"请在无床阵亡后、队伍淘汰前使用");return;}
-        if(puzzle&&!playing(f))enter(p,f);
-        var m=new Menu(this,f,puzzle);
+        if(page==Page.PUZZLE&&!playing(f))enter(p,f);
+        var m=new Menu(this,f,page);
         render(m,f);p.openInventory(m.inv);
     }
     private void laterOpen(Player p,Fighter f,boolean puzzle){
@@ -148,13 +189,13 @@ final class SpiritGames {
     private void render(Menu menu,Fighter f){
         var inv=menu.inv;var t=f.team;
         inv.clear();
-        if(menu.puzzle){
+        if(menu.page==Page.PUZZLE){
             var r=room(f);
             if(r==null||!r.present)return;
             String title=r.next>0?"§a准备下一题":r.preview?"§e观察 "+MemoryRound.seconds(r.round.observeUntil-game.age)+" 秒":
                 "§b复原 "+MemoryRound.seconds(r.round.deadline-game.age)+" 秒";
             inv.setItem(4,Ui.icon(Material.CLOCK,title,"§7左侧 4×4 是场地图案，右侧选颜色","§7左键填色，右键撤回，限时内可以修改",
-                t.waitingForRevival?"§e全队返场 · 可持续闯关":"§7全队共享 "+t.energy+" 点灵能"));
+                t.waitingForRevival?"§e场上仅剩一队即结算":"§7全队共享 "+t.energy+" 点灵能"));
             for(int i=0;i<16;i++){
                 int color=r.next>0?-1:r.preview?r.round.target[i]:r.round.tiles[i];
                 var tile=color<0?Ui.icon(Material.GRAY_CONCRETE,"§7空格"):Ui.icon(SpiritRoom.WOOL[color],SpiritRoom.COLORS[color]+"色羊毛");
@@ -168,42 +209,73 @@ final class SpiritGames {
                 if(c==r.palette)inv.setItem(15+c*9,Ui.icon(Material.SPECTRAL_ARROW,"§e已选 "+SpiritRoom.COLORS[c]+"色"));
                 inv.setItem(16+c*9,stack);
             }
-            inv.setItem(49,Ui.icon(Material.BEACON,"§d兑换灵能   §f"+t.energy+" 点"));
+            inv.setItem(49,exchangeItem());
             return;
         }
-        inv.setItem(4,Ui.icon(Material.NETHER_STAR,"§d共享灵能   §f"+t.energy+" 点",
-            t.waitingForRevival?"§e全队闯关 · 可单独复活 "+singles(t)+" 人":"§7本队阵亡玩家共享","§7每复原一题 +1，点击下方选项兑换"));
-        var tally=inv.getItem(4);
-        if(tally!=null&&t.energy>0)tally.setAmount(Math.min(64,t.energy));
-        inv.setItem(11,Ui.icon(Material.EMERALD,"§a绿宝石 × 1 §8· §d2 点","§7直接存入本队队伍箱，满页自动扩容"));
-        inv.setItem(15,Ui.icon(!canTeam(t)?Material.BARRIER:withBed()?t.side.block("BED"):Material.TOTEM_OF_UNDYING,
-            (withBed()?"§c恢复一心床与全队":"§a全队复活 §7不复床")+" §8· §d12 点",
-            canTeam(t)?"§7全员回归，包括已用单人复活者":unavailable(t),
-            "§7不消耗或重置任何人的单人复活机会",
-            withBed()?"§7每队每局一次，复床后不能维修":"§7每队每局一次，回城台保持停用"));
+        int last=inv.getSize()-9;
+        var glass=Ui.icon(Material.PURPLE_STAINED_GLASS_PANE," ");
+        var edge=Ui.icon(Material.BLACK_STAINED_GLASS_PANE," ");
+        for(int i=0;i<9;i++){
+            var filler=i==0||i==8?glass:edge;
+            inv.setItem(i,filler);inv.setItem(last+i,filler);
+        }
+        var tally=Ui.icon(Material.NETHER_STAR,"§d共享灵能   §f"+t.energy+" 点",
+            "§7每答对一题，全队获得 1 点灵能","§e场上只剩一队时立即结算");
+        tally.setAmount(Math.clamp(t.energy,1,64));inv.setItem(4,tally);
+        if(menu.page==Page.EXCHANGE){
+            inv.setItem(ROSTER_BUTTON,Ui.icon(Material.PLAYER_HEAD,"§b§l复活队伍成员",
+                "§f"+PLAYER+" 点灵能 / 人  §7每人限一次","§7可选择自己，也可选择阵亡队友",
+                canSingle()?"§e点击查看本队阵亡名单":"§c复活已关闭，可查看名单"));
+            boolean bed=withBed();
+            inv.setItem(TEAM_BUTTON,Ui.icon(!canTeam(t)?Material.BARRIER:bed?t.side.block("BED"):Material.TOTEM_OF_UNDYING,
+                bed?"§c§l复活床":"§6§l复活全队 §7（不复床）",
+                "§f"+TEAM+" 点灵能  §7每队限一次",bed?"§7恢复一心床，并复活全队阵亡成员":"§7全场拆床后仅复活全队阵亡成员",
+                "§7不消耗或重置任何人的单人名额",
+                canTeam(t)?(bed?"§e点击兑换，复活的床不可维修":"§e点击兑换，回城台仍停用"):unavailable(t)));
+            inv.setItem(GEM_BUTTON,Ui.icon(Material.EMERALD,"§a§l给予队友绿宝石",
+                "§f"+GEM+" 点灵能 / 颗","§7直接存入本队队伍箱，满页自动扩容","§e点击兑换 1 颗，可重复兑换"));
+            return;
+        }
+        inv.setItem(BACK_BUTTON,Ui.icon(Material.ARROW,"§e返回亡灵交易所"));
         for(Fighter target:game.roster.values()){
-            if(target.team!=t||!allowed(target)||target.online()==null)continue;
+            if(target.team!=t||!available(target))continue;
             int slot=menu.choices.slotFor(target.id);
-            Material icon=!canSingle()?Material.BARRIER:target.singleRevival?Material.GRAY_DYE:
-                target==f?Material.TOTEM_OF_UNDYING:Material.PLAYER_HEAD;
+            var online=target.online();
+            boolean offline=online==null;
+            Material icon=!canSingle()?Material.BARRIER:target.singleRevival||offline?Material.GRAY_DYE:Material.PLAYER_HEAD;
             var item=Ui.icon(icon,
-                "§f"+target.name+(target==f?" §a（自己）":"")+" §8· §d4 点",
-                !canSingle()?"§c决胜阶段已关闭复活":target.singleRevival?"§c本局单人复活已使用":"§a点击复活该玩家",
-                "§7被救者每局一次，不复床，不占全队机会");
+                "§f"+target.name+(target==f?" §a（自己）":"")+"  §d"+PLAYER+" 点",
+                !canSingle()?"§c决胜阶段已关闭复活":target.singleRevival?"§c本局单人复活已使用":
+                    offline?"§7离线中，等待重连":"§a点击复活该玩家",
+                "§7每人一次，不复床，不占全队机会");
+            if(icon==Material.PLAYER_HEAD&&online!=null){
+                var profile=online.getPlayerProfile();
+                if(profile.hasTextures())item.editMeta(org.bukkit.inventory.meta.SkullMeta.class,meta->meta.setPlayerProfile(profile));
+            }
             inv.setItem(slot,item);
         }
-        inv.setItem(31,Ui.icon(Material.WRITABLE_BOOK,"§e打开记忆赛面板","§7使用面板也可以复原羊毛图案"));
+    }
+    boolean rightClick(Player p,Fighter f){
+        if(!allowed(f))return false;
+        var id=Ui.kind(p.getInventory().getItemInMainHand());
+        if(id.equals("spirits")){laterOpen(p,f,false);return true;}
+        if(id.equals("back-puzzle")&&observing(f)){
+            game.plugin.later(()->{if(allowed(f)&&observing(f))enter(p,f);});return true;
+        }
+        if(!playing(f))return false;
+        if(id.equals("board")){laterOpen(p,f,true);return true;}
+        if(id.equals("observe")){
+            game.plugin.later(()->{if(allowed(f)&&playing(f))observe(p,f,false);});return true;
+        }
+        return false;
     }
     void interact(PlayerInteractEvent event,Player p,Fighter f){
-        if(!allowed(f)||!playing(f))return;
-        var r=room(f);
+        if(!allowed(f))return;
         boolean right=event.getAction().isRightClick();
+        if(right&&rightClick(p,f))return;
+        if(!playing(f))return;
+        var r=room(f);
         int selected=p.getInventory().getHeldItemSlot();
-        if(right&&selected==8){laterOpen(p,f,false);return;}
-        if(right&&selected==6){laterOpen(p,f,true);return;}
-        if(right&&selected==7){game.plugin.later(()->{
-            if(allowed(f)&&playing(f))observe(p,f,false);
-        });return;}
         int pos=r.index(event.getClickedBlock());
         if(pos<0||selected>4)return;
         if(event.getAction().isLeftClick()||right&&selected==4)r.place(p,pos,MemoryRound.EMPTY);
@@ -216,7 +288,7 @@ final class SpiritGames {
         if(!allowed(f)||!Ui.empty(event.getCursor())||event.isShiftClick()||!event.isLeftClick()&&!event.isRightClick())return;
         int index=event.getRawSlot();
         if(index<0||index>=m.inv.getSize())return;
-        if(m.puzzle){
+        if(m.page==Page.PUZZLE){
             var r=room(f);if(r==null||!r.present)return;
             if(index==49){laterOpen(p,f,false);return;}
             for(int c=0;c<4;c++)if(index==16+c*9){r.palette=c;render(m,f);return;}
@@ -229,10 +301,14 @@ final class SpiritGames {
         UUID target=m.choices.targetAt(index);
         game.plugin.later(()->{
             if(!p.isOnline()||!allowed(f)||p.getOpenInventory().getTopInventory()!=m.inv)return;
-            if(index==31){open(p,f,true);return;}
-            if(index==11)redeemGem(p,f.team);
-            else if(index==15)redeemBed(p,f.team);
-            else if(target!=null)redeemPlayer(p,f,game.roster.get(target));
+            if(m.page==Page.EXCHANGE){
+                if(index==ROSTER_BUTTON)show(p,f,Page.PLAYERS);
+                else if(index==TEAM_BUTTON)redeemBed(p,f.team);
+                else if(index==GEM_BUTTON)redeemGem(p,f.team);
+            }else if(m.page==Page.PLAYERS){
+                if(index==BACK_BUTTON)show(p,f,Page.EXCHANGE);
+                else if(target!=null)redeemPlayer(p,f,game.roster.get(target));
+            }
         });
     }
     private boolean enough(Player p,Squad t,int cost){
@@ -243,7 +319,7 @@ final class SpiritGames {
         if(!enough(p,t,GEM))return;
         t.vault.deposit(new ItemStack(Material.EMERALD,1));
         t.energy-=GEM;
-        game.teamMessage(t,"§d花费 2 点灵能 §8· §a1 颗绿宝石已存入队伍箱 §7· 剩余 "+t.energy+" 点");
+        game.teamMessage(t,"§d花费 "+GEM+" 点灵能 §8· §a1 颗绿宝石已存入队伍箱 §7· 剩余 "+t.energy+" 点");
         updateTeam(t);
     }
     private void redeemPlayer(Player p,Fighter buyer,Fighter target){

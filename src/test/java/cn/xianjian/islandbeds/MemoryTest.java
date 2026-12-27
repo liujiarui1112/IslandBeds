@@ -6,6 +6,14 @@ import static cn.xianjian.islandbeds.MemoryRound.Phase.*;
 import org.junit.jupiter.api.Test;
 
 class MemoryTest {
+    @Test void exchangeAndSelectionAreDifferentInventories(){
+        assertEquals(3,SpiritGames.GEM);assertEquals(4,SpiritGames.PLAYER);assertEquals(12,SpiritGames.TEAM);
+        assertEquals(27,SpiritGames.Page.EXCHANGE.size);
+        assertEquals(45,SpiritGames.Page.PLAYERS.size);
+        assertEquals(54,SpiritGames.Page.PUZZLE.size);
+        assertEquals(List.of(11,13,15),List.of(SpiritGames.ROSTER_BUTTON,SpiritGames.TEAM_BUTTON,SpiritGames.GEM_BUTTON));
+        assertTrue(SpiritGames.BACK_BUTTON>=36&&SpiritGames.BACK_BUTTON<45);
+    }
     @Test void aDelayedClickNeverShiftsToTheNextTeammate(){
         var view=new SpiritGames.RevivalChoices();
         UUID a=UUID.randomUUID(),b=UUID.randomUUID(),c=UUID.randomUUID(),d=UUID.randomUUID();

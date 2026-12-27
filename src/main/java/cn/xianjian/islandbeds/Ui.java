@@ -22,6 +22,15 @@ final class Ui {
     static final NamespacedKey KIND=new NamespacedKey("islandbeds","kind");
     static Component c(String s){return SECTION.deserialize(s).decoration(TextDecoration.ITALIC,false);}
     static void say(CommandSender p,String s){p.sendMessage(c(PREFIX+s));}
+    static Component link(String label,String command,String hint){
+        return c("§e§n["+label+"]").clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand(command))
+            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(c("§f"+hint)));
+    }
+    static final String EXIT_LINE="§e/bw lobby §f返回大厅 §c(退出本局)";
+    static void afterLeave(Player p){
+        p.sendMessage(c("§a已原地退出。 ").append(link("返回入口","/bw return","传送到起床战争入口"))
+            .append(Component.space()).append(link("返回大厅","/bw lobby idle","传送到管理员设置的大厅点")));
+    }
     static void bar(Player p,String s){p.sendActionBar(c(s));}
     static void title(Player p,String title,String sub,int stay) {
         p.showTitle(Title.title(c(title),c(sub),Title.Times.times(Duration.ofMillis(150),Duration.ofMillis(stay*50L),Duration.ofMillis(280))));

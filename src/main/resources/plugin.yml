@@ -1,10 +1,11 @@
 name: IslandBeds
 main: cn.xianjian.islandbeds.IslandBeds
-version: '1.1.0'
+version: '1.2.0'
 api-version: '26.2'
 description: 云岛起床战争 · 四队对战
 author: Xianjian
 load: POSTWORLD
+softdepend: [Citizens]
 commands:
   bw:
     description: 进入起床战争大厅或管理四队比赛
@@ -12,5 +13,5 @@ commands:
     aliases: [islandbeds, bedwars]
 permissions:
   islandbeds.admin:
-    description: 管理地图轮换、开局与终止比赛
+    description: 管理入口、地图轮换、开局与终止比赛
     default: op

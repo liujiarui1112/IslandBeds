@@ -6,13 +6,13 @@ import java.util.random.RandomGenerator;
 
 /** Match rules are shared by all arenas. Durations are measured in server ticks. */
 final class Rules {
-    static final int MIN = 4, CAP = 16, SIDES = 4;
+    static final int MIN = 2, CAP = 16, SIDES = 4, AUTO_MIN=4;
     static final long UNIT = 1_000_000L;
     final boolean autoLobby, split;
     final BaseSettings base;
     final boolean bridgeDefault;
     final int bridgeExtra;
-    final int waitSeconds, fullSeconds, respawn, rejoin, finish;
+    final int waitSeconds, midSeconds, fullSeconds, respawn, rejoin, finish;
     final int iron, gold, ironCap, goldCap, diamondCap, emeraldCap, forgeCap, forgeDiamondCap;
     final int[] diamond, emerald, forgeEmerald, forgeDiamond, events;
     final long[] speeds;
@@ -34,8 +34,10 @@ final class Rules {
         bridgeDefault=cfg.getBoolean("quick-bridge.default-enabled",false);
         bridgeExtra=cfg.getInt("quick-bridge.extra-blocks",5);
         if(bridgeExtra<1||bridgeExtra>16)throw new IllegalArgumentException("quick-bridge.extra-blocks 需介于 1 和 16 之间");
-        waitSeconds = number(cfg,"countdown-seconds",1,300);
-        fullSeconds = Math.min(waitSeconds,number(cfg,"full-countdown-seconds",1,300));
+        waitSeconds = number(cfg,"queue.four-to-seven-seconds",60,1,300);
+        midSeconds = number(cfg,"queue.eight-to-fifteen-seconds",30,1,300);
+        fullSeconds = number(cfg,"queue.sixteen-seconds",10,1,300);
+        if(midSeconds>waitSeconds||fullSeconds>midSeconds)throw new IllegalArgumentException("排队时间必须随人数增加而缩短或持平");
         respawn = number(cfg,"respawn-seconds",1,60)*20;
         rejoin = number(cfg,"reconnect-seconds",1,600)*20;
         finish = number(cfg,"victory-seconds",2,90)*20;
@@ -72,6 +74,15 @@ final class Rules {
             if(i>0 && events[i]<=events[i-1]) throw new IllegalArgumentException("对局事件时间需严格递增");
         }
     }
+    static boolean manual(int count){return count>=MIN&&count<=AUTO_MIN;}
+    int countdown(int count,int remaining){
+        if(count<AUTO_MIN)return -1;
+        int cap=(count==CAP?fullSeconds:count>=8?midSeconds:waitSeconds)*20;
+        return remaining<0?cap:Math.min(remaining,cap);
+    }
+    private static int number(FileConfiguration cfg,String path,int fallback,int min,int max) {
+        return cfg.contains(path)?number(cfg,path,min,max):fallback;
+    }
     private static int number(FileConfiguration cfg,String path,int min,int max) {
         int v=cfg.getInt(path);
         if (v<min||v>max)throw new IllegalArgumentException(path+" 超出范围 "+min+" ～ "+max);
@@ -93,17 +104,32 @@ final class Rules {
         return (s/60)+":"+(s%60<10?"0":"")+(s%60);
     }
 
-    /** The four colours are all assigned before any team receives a second player. */
+    /** Use different colours for the first four slots, then keep all teams within one player. */
     static <T> Map<T,Integer> distribute(Collection<T> players, RandomGenerator rng) {
         if(players.size()<MIN || players.size()>CAP || new HashSet<>(players).size()!=players.size())
-            throw new IllegalArgumentException("需要 4～16 名不同玩家");
+            throw new IllegalArgumentException("需要 "+MIN+"～"+CAP+" 名不同玩家");
         ArrayList<T> order = new ArrayList<>(players);
         Collections.shuffle(order,rng);
         List<Integer> sides = new ArrayList<>(List.of(0,1,2,3));
         Collections.shuffle(sides,rng);
         Map<T,Integer> out = new LinkedHashMap<>();
-        for(int i=0;i<order.size();i++) out.put(order.get(i),sides.get(i%4));
+        for(int i=0;i<order.size();i++) out.put(order.get(i),sides.get(i%SIDES));
         return out;
+    }
+
+    /** Only fielded players decide a match. Energy, spare revivals and puzzle seats never count. */
+    record Outcome(boolean finished,Side winner) {}
+    static Outcome outcome(int[] fielded,boolean atTimeLimit){
+        int teams=0,most=0;
+        Side lead=null;
+        for(Side side:Side.values()){
+            int n=fielded[side.ordinal()];
+            if(n<=0)continue;
+            teams++;
+            if(n>most){most=n;lead=side;}
+            else if(n==most)lead=null;
+        }
+        return !atTimeLimit&&teams>1?new Outcome(false,null):new Outcome(true,lead);
     }
 
     /** Retain the fractional time between spawns. A full generator never banks future drops. */

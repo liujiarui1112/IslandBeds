@@ -1,16 +1,16 @@
 # 云岛起床战争 · IslandBeds
 
-**1.1.0** · Minecraft Java 26.2 · Paper · Java 25
+**1.2.0** · Minecraft Java 26.2 · Paper · Java 25
 
 四队起床战争的比赛、基地、商店、队列与结算逻辑。
 
-[查看本版源码](https://github.com/liujiarui1112/IslandBeds/tree/v1.1.0) · [全部版本](https://github.com/liujiarui1112/IslandBeds/releases) · [更新记录](CHANGELOG.md)
+[查看本版源码](https://github.com/liujiarui1112/IslandBeds/tree/v1.2.0) · [全部版本](https://github.com/liujiarui1112/IslandBeds/releases) · [更新记录](CHANGELOG.md)
 
 > **仅发布源码**　公开版只提供代码和开发说明，不分发地图、场地清单或成品 JAR。
 
 ## 本版内容
 
-扩展灵能复活、记忆挑战、基地经营与快速搭路。
+将比赛逻辑与大厅分离，允许在已有大厅设置入口和返回点，语音可独立安装。
 
 ## 场地接口
 
@@ -20,7 +20,8 @@
 - `<id>.ibm` 为 `Template.java` 所读的地形模板，含调色板和按区块打包的方块记录。它与原版世界存档的格式不同。
 - 现有代码与配置里的名称是逻辑标识，仓库中没有对应地形。使用新 ID 时同步更新 `Rules.MAPS` 和 `config.yml` 的 `rotation`，并检查按 ID 分支的场地规则与测试。
 - 先在独立测试服验证地形、保护区和回城点。首次接入时请备份服务端。
-- 本版本还使用独立的 `lobby-v1.ibm` 大厅模板，需自行准备。
+
+管理员可用 `/bw setlobby` 与 `/bw setnpc` 在现有大厅设置返回点与入口。语音是可选的独立项目，见 [IslandVoice](https://github.com/liujiarui1112/IslandVoice)。
 
 ## 只编译代码
 

@@ -1,12 +1,17 @@
 # 云岛起床战争 · Paper 26.2
-# 修改后完整重启服务端。仅有 4v4v4v4，4 人起开，16 人满，每队不超过 4 人。
-# 混合服推荐 false，玩家输入 /bw 进入。专用服可改成 true，让玩家登录后直接进入 Lobby v1。
+# 修改后完整重启服务端。仅有 4v4v4v4，2～16 人均可开局，每队不超过 4 人。
+# 2～3 人各自成队。无人队不设床。单人队的两种复活名额独立。
+# 场上只剩一队时立即结算，未使用的灵能或复活名额不会延长比赛。
+# 管理员在已有大厅执行 /bw setnpc。true 表示登录时传送到 /bw setlobby 设置的大厅点，false 不改动登录位置。
 lobby-on-join: false
 
 # 每轮按顺序使用下一张空闲地图。允许同时开多场，同一张图同时只开一场。
 rotation: [jurassic, ashore, invasion, dreamgrove-v2, eastwood, build-site]
-countdown-seconds: 25
-full-countdown-seconds: 5
+# 2～3 人只在全员准备后开始。4 人也可全员提前开始。倒计时只缩短，低于 4 人才取消。
+queue:
+  four-to-seven-seconds: 60
+  eight-to-fifteen-seconds: 30
+  sixteen-seconds: 10
 respawn-seconds: 5
 reconnect-seconds: 60
 victory-seconds: 10

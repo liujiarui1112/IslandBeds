@@ -109,6 +109,9 @@ final class Sessions {
         p.setCooldown(Material.ENDER_PEARL,0);p.setVelocity(new Vector());
     }
     boolean restore(Player p) {
+        return restore(p,null);
+    }
+    boolean restore(Player p,Location destination) {
         Session s=active.get(p.getUniqueId());
         if(s==null&&!pending(p))return true;
         try {
@@ -118,7 +121,7 @@ final class Sessions {
             if(!p.getUniqueId().toString().equals(c.getString("id")))throw new IOException("快照标识不符");
             var inv=ItemStack.deserializeItemsFromBytes(Base64.getDecoder().decode(Objects.requireNonNull(c.getString("contents"))));
             var previous=GameMode.valueOf(c.getString("mode","SURVIVAL"));
-            var home=location(c,"home");
+            var home=destination==null?location(c,"home"):destination;
             if(home==null)home=fallback();
             p.closeInventory();
             if(p.getGameMode()==GameMode.SPECTATOR)p.setSpectatorTarget(null);

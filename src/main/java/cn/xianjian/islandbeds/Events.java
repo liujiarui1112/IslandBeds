@@ -55,13 +55,15 @@ final class Events implements Listener {
         String command=e.getMessage().substring(1).trim().split("\\s+",2)[0].toLowerCase(Locale.ROOT);
         if(command.startsWith("islandbeds:"))command=command.substring(11);
         if(Set.of("bw","bedwars","islandbeds").contains(command)||plugin.rules.allowed.contains(command))return;
+        var custom=Bukkit.getPluginCommand(command);
+        if(custom!=null&&custom.getPlugin().getName().equals("IslandVoice")&&custom.getName().equals("islandvoice"))return;
         e.setCancelled(true);Ui.say(p,"§7请先使用 §e/bw leave §7返回原世界。");
     }
     @EventHandler(ignoreCancelled=true,priority=EventPriority.HIGH)
     public void chat(AsyncChatEvent e) {
         UUID id=e.getPlayer().getUniqueId();
         Match m=plugin.current.get(id);
-        if(m==null)return;
+        if(m==null||m.phase==Match.Phase.WAITING)return;
         String msg=PlainTextComponentSerializer.plainText().serialize(e.message()).replace('§',' ');
         e.setCancelled(true);
         plugin.later(()->{
@@ -92,31 +94,52 @@ final class Events implements Listener {
             return;
         }
         if(!e.hasChangedBlock())return;
-        if(m==null){
-            if(p.getWorld()==plugin.worlds.lobby&&dest.getY()<35)e.setTo(Worlds.arrival(p.getWorld()));
-        }else if(m.phase==Match.Phase.WAITING){
+        if(m==null)return;
+        if(m.phase==Match.Phase.WAITING){
             if(dest.getY()<m.map.waitingY()-2||Math.abs(dest.getX())>13||Math.abs(dest.getZ())>13)e.setTo(m.map.waiting(m.world));
-        }else if(p.getGameMode()==GameMode.SPECTATOR&&(dest.getY()<m.map.voidY()-4||dest.getY()>m.map.ceiling()+45||!m.map.inBounds(dest))){
+        }else if((p.getGameMode()==GameMode.SPECTATOR||m.spirits.observing(m.member(p)))&&
+            (dest.getY()<m.map.voidY()-4||dest.getY()>m.map.ceiling()+45||!m.map.inBounds(dest))){
             var f=m.member(p);if(f.team!=null)e.setTo(f.team.base.start(m.world).add(0,2,0));
         }
     }
     @EventHandler(priority=EventPriority.HIGHEST)
     public void entityClick(PlayerInteractEntityEvent e){
-        var p=e.getPlayer();if(!managed(p.getWorld()))return;
+        var p=e.getPlayer();
+        if(plugin.entrance.owns(e.getRightClicked())){
+            e.setCancelled(true);
+            if(e.getHand()!=EquipmentSlot.HAND||!plugin.entrance.gate(e.getRightClicked())||plugin.match(p)!=null)return;
+            int now=Bukkit.getCurrentTick();
+            if(clicked.getOrDefault(p.getUniqueId(),-100)+3>now)return;
+            clicked.put(p.getUniqueId(),now);
+            plugin.later(()->{
+                if(p.isOnline()&&plugin.match(p)==null&&p.getWorld()==plugin.entrance.world()&&plugin.entrance.gate(e.getRightClicked())&&
+                    p.getLocation().distanceSquared(e.getRightClicked().getLocation())<=32)plugin.join(p);
+            });
+            return;
+        }
+        if(!managed(p.getWorld()))return;
         e.setCancelled(true);
         if(e.getHand()!=EquipmentSlot.HAND||!plugin.sessions.in(p))return;
-        String kind=Ui.kind(e.getRightClicked());
-        if(!Set.of("gate","items","upgrades").contains(kind))return;
         int now=Bukkit.getCurrentTick();
         if(clicked.getOrDefault(p.getUniqueId(),-100)+3>now)return;
         clicked.put(p.getUniqueId(),now);
+        Match g=game(p);
+        if(g!=null&&g.spirits.rightClick(p,g.member(p)))return;
+        String kind=Ui.kind(e.getRightClicked());
+        if(!Set.of("items","upgrades").contains(kind))return;
         if(e.getRightClicked()==null||p.getLocation().distanceSquared(e.getRightClicked().getLocation())>32)return;
-        if(kind.equals("gate")&&p.getWorld()==plugin.worlds.lobby)plugin.later(()->{
-            if(p.isOnline()&&p.getWorld()==plugin.worlds.lobby&&plugin.sessions.in(p))plugin.join(p);
-        });
-        else if(active(p))plugin.shop.open(game(p),p,kind.equals("upgrades"));
+        if(active(p))plugin.shop.open(game(p),p,kind.equals("upgrades"));
     }
     @EventHandler(priority=EventPriority.HIGHEST)public void atEntity(PlayerInteractAtEntityEvent e){entityClick(e);}
+    @EventHandler public void ghostAttack(io.papermc.paper.event.player.PrePlayerAttackEntityEvent e){
+        if(plugin.entrance.owns(e.getAttacked())){e.setCancelled(true);return;}
+        Player p=e.getPlayer();if(!managed(p.getWorld()))return;
+        if(!active(p)||e.getAttacked() instanceof Player other&&!active(other))e.setCancelled(true);
+    }
+    @EventHandler public void observerFlight(PlayerToggleFlightEvent e){
+        var p=e.getPlayer();var g=game(p);
+        if(g!=null&&!e.isFlying()&&g.spirits.observing(g.member(p)))e.setCancelled(true);
+    }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void held(PlayerItemHeldEvent e){
         Player p=e.getPlayer();if(!managed(p.getWorld())||!active(p))return;
@@ -133,8 +156,6 @@ final class Events implements Listener {
         if(!active(p)){
             e.setCancelled(true);
             if(m!=null&&m.phase==Match.Phase.RUNNING)m.spirits.interact(e,p,m.member(p));
-            if(m!=null&&m.phase==Match.Phase.WAITING&&e.getAction().isRightClick()&&"exit".equals(Ui.kind(e.getItem())))
-                plugin.later(()->{if(p.isOnline()&&plugin.match(p)==m&&m.phase==Match.Phase.WAITING)plugin.returnLobby(p);});
             return;
         }
         var f=m.member(p);
@@ -345,6 +366,7 @@ final class Events implements Listener {
     }
     @EventHandler(ignoreCancelled=true,priority=EventPriority.HIGHEST)
     public void hurt(EntityDamageEvent e){
+        if(plugin.entrance.owns(e.getEntity())){e.setCancelled(true);return;}
         Entity target=e.getEntity();World w=target.getWorld();if(!managed(w))return;
         Match g=plugin.world(w);
         if(g==null||g.phase!=Match.Phase.RUNNING){e.setCancelled(true);return;}
@@ -386,6 +408,7 @@ final class Events implements Listener {
     @EventHandler public void projectile(ProjectileHitEvent e){
         var pr=e.getEntity();if(!managed(pr.getWorld()))return;
         Match g=plugin.world(pr.getWorld());if(g==null){e.setCancelled(true);pr.remove();return;}
+        if(e.getHitEntity() instanceof Player to&&g.spirits.observing(g.member(to))){e.setCancelled(true);return;}
         if(Set.of("fireball","bridge","silverfish").contains(Ui.kind(pr))) {
             e.setCancelled(true);g.powers.impact(pr,pr.getLocation());
         }else if(pr instanceof Arrow&&e.getHitEntity() instanceof Player p) {

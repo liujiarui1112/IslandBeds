@@ -32,6 +32,7 @@ final class Squad {
     boolean waitingForRevival,teamRevived;
     final EnumSet<Facility> facilities=EnumSet.noneOf(Facility.class);
     int assistantStart=-1,nextRepair,repairedBlocks,removedBlocks;
+    int starters;
     boolean eliminated;
     int sharp,protection,haste,forge,heal,alarmUntil;
     final Deque<Trap> traps=new ArrayDeque<>();

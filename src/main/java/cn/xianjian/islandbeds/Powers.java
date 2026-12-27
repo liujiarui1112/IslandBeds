@@ -165,7 +165,7 @@ final class Powers {
     private boolean free(Block b) {
         if(!b.isEmpty()||!buildable(b))return false;
         for(Player p:world.getNearbyPlayers(b.getLocation().add(.5,.5,.5),1.5)){
-            if(p.getGameMode()!=GameMode.SPECTATOR&&p.getBoundingBox().overlaps(new org.bukkit.util.BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1)))return false;
+            if(game.canPlay(game.member(p))&&p.getBoundingBox().overlaps(new org.bukkit.util.BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1)))return false;
         }
         return true;
     }
@@ -268,6 +268,7 @@ final class Powers {
             if(!self)game.hit(f,user);
             double damage=self?(tnt?6:2.5):(tnt?14:8);
             p.damage(Math.max(.1,damage*scale));
+            if(game.phase!=Match.Phase.RUNNING)return;
             if(!f.alive())continue;
             if(distance<.05)delta.setY(1);
             Vector kb=delta.normalize().multiply((tnt?2.5:2.05)*scale);

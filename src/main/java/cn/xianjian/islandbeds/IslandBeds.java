@@ -19,9 +19,7 @@ public final class IslandBeds extends JavaPlugin {
     final Map<UUID,Match> current=new java.util.concurrent.ConcurrentHashMap<>(), reserved=new HashMap<>();
     final List<Match> games=new ArrayList<>();
     private final Set<World> retiring=new HashSet<>();
-    private Villager gate;
-    private TextDisplay label;
-    private String sign="";
+    Entrance entrance;
     private int cursor,clock;
     boolean shuttingDown;
     @Override public void onEnable(){
@@ -34,11 +32,11 @@ public final class IslandBeds extends JavaPlugin {
             shop=new Shop(new Catalog(this),records);
             Path state=getDataFolder().toPath().resolve("rotation.txt");
             if(Files.exists(state))cursor=Math.max(0,rules.rotation.indexOf(Files.readString(state).trim()));
-            worlds.openLobby();setupGate();
+            entrance=new Entrance(this);
             getServer().getPluginManager().registerEvents(new Events(this),this);
             getServer().getScheduler().runTaskTimer(this,this::tick,1,1);
             for(Player p:Bukkit.getOnlinePlayers())later(()->arrival(p));
-            getLogger().info("IslandBeds ready | Lobby v1 | 4v4v4v4 | 4-16 | "+rules.rotation+" | Fe/Au/D "+rules.multiplier+"x | E "+rules.emeraldMultiplier+"x");
+            getLogger().info("IslandBeds ready | host lobby | 4v4v4v4 | "+Rules.MIN+"-"+Rules.CAP+" | "+rules.rotation+" | Fe/Au/D "+rules.multiplier+"x | E "+rules.emeraldMultiplier+"x");
         } catch(Exception e) {
             getLogger().log(Level.SEVERE,"无法启用云岛起床战争，请检查配置和 Paper 版本。",e);
             getServer().getPluginManager().disablePlugin(this);
@@ -48,10 +46,9 @@ public final class IslandBeds extends JavaPlugin {
         shuttingDown=true;
         for(Match m:List.copyOf(games))m.close();
         if(sessions!=null)for(Player p:List.copyOf(Bukkit.getOnlinePlayers()))if(sessions.in(p))sessions.restore(p);
-        if(gate!=null)gate.remove();if(label!=null)label.remove();
+        if(entrance!=null)entrance.close();
         if(worlds!=null) {
             for(World w:List.copyOf(retiring))worlds.close(w);
-            if(worlds.lobby!=null)worlds.lobby.removePluginChunkTickets(this);
         }
         if(records!=null)records.close();
     }
@@ -65,40 +62,18 @@ public final class IslandBeds extends JavaPlugin {
             if(Bukkit.getWorld(world.getUID())==null)retiring.remove(world);
         });
     }
-    private void setupGate(){
-        World w=worlds.lobby;
-        for(Entity e:w.getNearbyEntities(Worlds.entry(w),5,6,5))
-            if("gate".equals(Ui.kind(e))||"label".equals(Ui.kind(e)))e.remove();
-        gate=Ui.npc(Worlds.entry(w),"gate");
-        label=Ui.label(Worlds.entry(w).add(0,2.2,0),"");
-        var transform=label.getTransformation();
-        transform.getScale().set(1.48f);
-        label.setTransformation(transform);
-        label.setBackgroundColor(Color.fromARGB(159,13,19,32));
-        sign="";gateStatus();
-    }
-    private void gateStatus(){
-        Match q=queue();int n=q==null?0:q.roster.size();
-        String next=q==null?freeMap():q.map.id();
-        String title=next==null?"§7所有场地对局中":
-            "§f"+worlds.maps.get(next).name()+"  §7·  §b"+n+"§f/16";
-        String state=next==null?"§e请稍候":q!=null&&q.countdownForGate()>0?"§a右键加入   §e"+Rules.time(q.countdownForGate()):"§a右键加入   §f满 4 人开局";
-        String text="§6§l起床战争\n§c§l4§fv§9§l4§fv§a§l4§fv§e§l4\n"+title+"\n"+state;
-        if(!text.equals(sign)){label.text(Ui.c(text));sign=text;}
-    }
     private void tick(){
         clock++;
         for(Match m:List.copyOf(games)) {
             try {m.tick();}
             catch(Exception ex){getLogger().log(Level.SEVERE,"对局发生异常，正在安全送回玩家 "+m.map.name(),ex);m.abort();}
         }
+        if(clock%4==0)entrance.look();
         if(clock%20!=0)return;
-        if(!gate.isValid()||!label.isValid())setupGate();else gateStatus();
+        entrance.refresh();
         for(Player p:Bukkit.getOnlinePlayers()){
-            if(!sessions.in(p))continue;
             Match m=match(p);
             if(m!=null)m.panel(p);
-            else if(p.getWorld()==worlds.lobby)lobbyPanel(p);
         }
         if(clock%200==0)for(World w:List.copyOf(retiring)){
             if(w.getPlayers().isEmpty())worlds.close(w);
@@ -106,6 +81,26 @@ public final class IslandBeds extends JavaPlugin {
         }
     }
     Match match(Player p){return current.get(p.getUniqueId());}
+
+    /**
+     * Read-only integration point for IslandVoice. Main thread only.
+     * Empty is public (including the queue), null means an unresolved transition.
+     * A team remains assigned during respawn, the memory game and spectating.
+     */
+    public String voiceTeam(UUID playerId){
+        Match game=current.get(playerId);
+        if(game==null||game.phase==Match.Phase.WAITING)return "";
+        Fighter member=game.roster.get(playerId);
+        if(game.phase==Match.Phase.CLOSED||member==null||member.left||member.offline||member.team==null)
+            return null;
+        return game.world.getUID()+"/"+member.team.side.name();
+    }
+    private void voicePanel(Player p){
+        PluginCommand action=Bukkit.getPluginCommand("islandvoice:islandvoice");
+        if(action!=null&&action.getPlugin().isEnabled()&&action.getPlugin().getName().equals("IslandVoice")){
+            action.execute(p,"islandvoice",new String[0]);
+        }else Ui.say(p,"§7服务器未启用独立语音插件 IslandVoice。你仍可正常游玩。");
+    }
     Match world(World w){for(Match game:games)if(game.world==w)return game;return null;}
     Match queue(){for(var game:games)if(game.canJoin())return game;return null;}
     String freeMap(){
@@ -120,7 +115,7 @@ public final class IslandBeds extends JavaPlugin {
         if(sessions.pending(p) && !sessions.restore(p))return;
         if(Worlds.managed(p.getWorld()))sessions.warp(p,Sessions.fallback());
         if(reserved.containsKey(p.getUniqueId())&&reserved.get(p.getUniqueId()).reconnect(p))return;
-        if(rules.autoLobby)enterLobby(p);
+        if(rules.autoLobby&&entrance.lobby()!=null)returnLobby(p);
     }
     void quit(Player p){
         Match match=match(p);
@@ -130,45 +125,56 @@ public final class IslandBeds extends JavaPlugin {
             sessions.disconnected(p);
         }
     }
-    static ItemStack backItem(){
-        return Ui.tag(Ui.icon(Material.RED_BED,"§c返回大厅","§7右键离开等候区"),"exit");
+    private boolean sendTo(Player p,Location point) {
+        if(point==null||point.getWorld()==null)return false;
+        boolean success=pluginMove(p,point);
+        if(!success){Ui.say(p,"§c传送失败，请检查大厅传送权限。");return false;}
+        float yaw=Entrance.cardinal(point.getYaw());
+        p.setRotation(yaw,0);p.setBodyYaw(yaw);
+        p.setFallDistance(0);p.setVelocity(new org.bukkit.util.Vector());
+        return true;
+    }
+    private boolean pluginMove(Player p,Location point){
+        if(sessions.in(p)||sessions.pending(p))return sessions.restore(p,point);
+        return sessions.warp(p,point);
     }
     void showLobby(Player p) {
-        if(!p.isOnline()||!sessions.in(p))return;
-        Sessions.clean(p,GameMode.ADVENTURE);
-        if(!sessions.warp(p,Worlds.arrival(worlds.lobby,p))){
-            Ui.say(p,"§c无法前往大厅。");sessions.restore(p);return;
-        }
-        p.setCompassTarget(Worlds.entry(worlds.lobby));
-        sessions.panel(p).clearTeams();lobbyPanel(p);
-        Ui.title(p,"§6§l起床战争","§f4v4v4v4   §8·   §e右键前方的商人加入",35);
-        Ui.say(p,"§f右键前方村民加入 4v4v4v4。§7输入 §e/bw leave §7返回原世界。");
-    }
-    private void lobbyPanel(Player p){
-        var stat=records.player(p);Match queue=queue();
-        var id=queue==null?freeMap():queue.map.id();
-        sessions.panel(p).draw(p,"§8─────────────","§7地图   §f"+(id==null?"场地已满":worlds.maps.get(id).name()),
-            "§7等候   §e"+(queue==null?0:queue.roster.size())+"§7 / 16","§7开局   §f至少 4 人"," ",
-            "§7胜场   §a"+stat.wins,"§7破床   §e"+stat.beds,"§7最终击杀   §b"+stat.finals," ",
-            "§e右键村民加入","§f/bw leave §7返回");
-    }
-    void enterLobby(Player p){
-        if(sessions.capture(p))showLobby(p);
+        if(!p.isOnline())return;
+        var dest=entrance.lobby();if(dest==null)dest=entrance.entry();
+        if(dest==null){sessions.restore(p);return;}
+        if(!sendTo(p,dest)&&sessions.in(p))sessions.restore(p);
     }
     void returnLobby(Player p) {
+        var dest=entrance.lobby();
+        if(dest==null){
+            Ui.say(p,"§e大厅点未设置或世界未加载。请联系管理员使用 /bw setlobby。");
+            if(match(p)!=null)Ui.say(p,"§7本次未退出，§e/bw leave §7可以退出。");
+            return;
+        }
         Match game=match(p);if(game!=null)game.leave(p,false);
-        enterLobby(p);
+        if(sendTo(p,dest))Ui.say(p,"§a已返回大厅。");
+        else if(sessions.in(p))sessions.restore(p);
+    }
+    void returnEntry(Player p){
+        if(match(p)!=null){Ui.say(p,"§7请先退出当前比赛或队列。");return;}
+        var dest=entrance.entry();
+        if(dest==null){Ui.say(p,"§e未设置可用的入口，请使用 /bw join 排队。");return;}
+        if(sendTo(p,dest))Ui.say(p,"§a已返回起床战争入口。");
     }
     void leave(Player p) {
-        if(!sessions.in(p)&&!sessions.pending(p)){Ui.say(p,"§7输入 §e/bw §7进入起床战争大厅。");return;}
-        var game=match(p);if(game!=null)game.leave(p,false);
+        var game=match(p);
+        if(game!=null&&game.phase==Match.Phase.WAITING){
+            game.leave(p,false);Ui.afterLeave(p);return;
+        }
+        if(!sessions.in(p)&&!sessions.pending(p)){Ui.say(p,"§7输入 §e/bw join §7参加起床战争。");return;}
+        if(game!=null)game.leave(p,false);
         if(sessions.restore(p))Ui.say(p,"§a已返回原世界，背包已恢复。");
     }
     void join(Player p) {
         if(!p.isOnline())return;
         Match other=match(p);
         if(other!=null) {
-            if(other.phase==Match.Phase.FINISHED||other.member(p).out)returnLobby(p);
+            if(other.phase==Match.Phase.FINISHED||other.member(p).out)leave(p);
             else {Ui.say(p,"§e你已经在 "+other.map.name()+" 中。");return;}
         }
         Match previous=reserved.get(p.getUniqueId());
@@ -182,8 +188,7 @@ public final class IslandBeds extends JavaPlugin {
             cursor=(rules.rotation.indexOf(id)+1)%rules.rotation.size();
             saveRotation();
         }
-        if(!sessions.in(p))enterLobby(p);
-        if(!sessions.in(p)||match(p)!=null)return;
+        if(match(p)!=null||sessions.in(p)||sessions.pending(p))return;
         records.player(p);
         if(!q.enqueue(p))Ui.fail(p,"无法加入此队列，请稍后重试");
     }
@@ -193,13 +198,14 @@ public final class IslandBeds extends JavaPlugin {
     }
 
     private void help(CommandSender sender) {
-        Ui.say(sender,"§6§l起床战争  §f4v4v4v4  §8· §7四队，每队 1～4 人");
-        sender.sendMessage(Ui.c("§e/bw §7进大厅    §e/bw join §7排队    §e/bw leave §7回原世界"));
-        sender.sendMessage(Ui.c("§e/bw lobby §7回大厅   §e/bw rejoin §7重连   §e/bw stats §7查看战绩"));
-        sender.sendMessage(Ui.c("§e/bw maps §7轮换地图    §e/bw rates §7产速   §e/bw status §7对局状态"));
+        Ui.say(sender,"§6§l起床战争  §f4v4v4v4  §8· §7"+Rules.MIN+"～"+Rules.CAP+" 人，最多四队，每队最多 4 人");
+        sender.sendMessage(Ui.c("§e/bw §7回大厅    §e/bw join §7排队    §e/bw leave §7回原世界"));
+        sender.sendMessage(Ui.c("§e/bw return §7回入口   §e/bw lobby §7退出并回大厅   §e/bw rejoin §7重连   §e/bw stats §7查看战绩"));
+        sender.sendMessage(Ui.c("§e/bw ready §7准备    §e/bw maps §7轮换地图    §e/bw rates §7产速   §e/bw status §7对局状态"));
         sender.sendMessage(Ui.c("§e/bw base §7设施与维修    §b回城星 §7手持右键回到出生点"));
-        sender.sendMessage(Ui.c("§e/bw puzzle §7返回阵亡记忆赛   §e/bw soul §7灵能兑换"));
-        if(sender.hasPermission(ADMIN))sender.sendMessage(Ui.c("§6管理  §e/bw next <地图> §7指定下一张   §e/bw start §7缩短倒计时   §e/bw stop <地图> §7终止"));
+        sender.sendMessage(Ui.c("§e/bw voice §7独立语音设置。分队后自动锁定本队，距离不限。"));
+        sender.sendMessage(Ui.c("§e/bw puzzle §7返回阵亡记忆赛   §e/bw soul §7亡灵交易所"));
+        if(sender.hasPermission(ADMIN))sender.sendMessage(Ui.c("§6管理  §e/bw setnpc §7入口    §e/bw setlobby §7大厅点    §e/bw next <地图> §7指定下一张   §e/bw start §7缩短倒计时   §e/bw stop <地图> §7终止"));
     }
     private static String interval(int ticks,long speed){return Shop.compact((double)ticks*Rules.UNIT/(20*speed));}
     private static String intervals(int[] ticks,long speed){return String.join(" / ",Arrays.stream(ticks).mapToObj(t->interval(t,speed)).toList());}
@@ -221,8 +227,18 @@ public final class IslandBeds extends JavaPlugin {
         if(sub.equals("status")){
             Match q=queue();
             String next=q==null?freeMap():q.map.id();
-            Ui.say(sender,"§f4v4v4v4 §7· 4 人开局，16 人满   §e当前入口 §f"+(next==null?"场地已满":worlds.maps.get(next).name()));
+            Ui.say(sender,"§f4v4v4v4 §7· 2～4 人可全员准备，4 人起倒计时，"+Rules.CAP+" 人满   §e当前入口 §f"+(next==null?"场地已满":worlds.maps.get(next).name()));
             for(Match m:games)sender.sendMessage(Ui.c("§7"+m.map.name()+" §e"+m.status()+" §f"+m.roster.values().stream().filter(f->!f.left).count()+"/16"));
+            return true;
+        }
+        if(Set.of("setnpc","setlobby","setreturn","admin").contains(sub)){
+            if(!sender.hasPermission(ADMIN)){Ui.say(sender,"§c没有比赛管理权限。");return true;}
+            if(sub.equals("admin")){
+                if(args.length!=3||!Set.of("npc","lobby","returnpoint").contains(args[1])){
+                    Ui.say(sender,"§e/bw admin <npc|lobby|returnpoint> <set|show|remove>");return true;
+                }
+                entrance.command(sender,args[1].equals("returnpoint")?"return":args[1],args[2]);
+            }else entrance.command(sender,sub.substring(3),"set");
             return true;
         }
         if(Set.of("start","stop","next").contains(sub)){
@@ -235,7 +251,7 @@ public final class IslandBeds extends JavaPlugin {
             }
             if(sub.equals("start")){
                 var wait=games.stream().filter(g->g.phase==Match.Phase.WAITING&&(id.isEmpty()||id.equals(g.map.id()))).findFirst().orElse(null);
-                if(wait==null||!wait.startSoon())Ui.say(sender,"§c等候区需至少 4 人，每队至少 1 人。");
+                if(wait==null||!wait.startSoon())Ui.say(sender,"§c需 4 人才能缩短倒计时，2～3 人请全员准备。");
                 else Ui.say(sender,"§a已缩短开局倒计时。");return true;
             }
             Match m=id.isEmpty()&&sender instanceof Player p?match(p):games.stream().filter(g->id.equals(g.map.id())).findFirst().orElse(null);
@@ -246,11 +262,31 @@ public final class IslandBeds extends JavaPlugin {
         }
         if(!(sender instanceof Player p)){help(sender);return true;}
         if(p.isDead()||!p.isOnline())return true;
+        if(sub.equals("lobby")&&id.equals("idle")){
+            // A return link offered after unqueuing must never forfeit a subsequent round.
+            if(match(p)!=null)Ui.say(p,"§7这条返回操作已失效，请使用当前按钮或 /bw lobby。");
+            else returnLobby(p);
+            return true;
+        }
+        if(sub.equals("unqueue")||args.length>1&&Set.of("ready","lobby").contains(sub)){
+            var g=match(p);
+            if(g==null||g.phase!=Match.Phase.WAITING||!g.member(p).ticket.toString().equals(id)){
+                Ui.say(p,"§7这条排队操作已失效，请使用当前按钮。");return true;
+            }
+        }
         switch(sub) {
             case "lobby","hub" -> returnLobby(p);
+            case "return" -> returnEntry(p);
+            case "unqueue" -> leave(p);
             case "join","play" -> join(p);
             case "leave","exit" -> leave(p);
             case "stats" -> records.stats(p);
+            case "voice" -> voicePanel(p);
+            case "ready" -> {
+                var m=match(p);
+                if(m==null||m.phase!=Match.Phase.WAITING)Ui.say(p,"§7请先用 /bw join 进入等候区。");
+                else m.toggleReady(p);
+            }
             case "puzzle","soul" -> {
                 Match g=match(p);
                 if(g==null||!g.spirits.allowed(g.member(p))){Ui.say(p,"§7请在无床阵亡后、队伍淘汰前使用。");return true;}
@@ -273,8 +309,12 @@ public final class IslandBeds extends JavaPlugin {
     }
     @Override public List<String> onTabComplete(CommandSender sender,Command cmd,String alias,String[] args) {
         boolean admin=sender.hasPermission(ADMIN);
-        var ops=new ArrayList<>(List.of("lobby","join","leave","rejoin","maps","status","rates","stats","base","puzzle","soul","help"));
-        if(admin)ops.addAll(List.of("next","start","stop"));
+        var ops=new ArrayList<>(List.of("lobby","join","leave","ready","return","voice","rejoin","maps","status","rates","stats","base","puzzle","soul","help"));
+        if(admin)ops.addAll(List.of("setnpc","setlobby","setreturn","admin","next","start","stop"));
+        if(sender.hasPermission(ADMIN)&&args.length>1&&args[0].equals("admin")){
+            var options=args.length==2?List.of("npc","lobby","returnpoint"):args.length==3?List.of("set","show","remove"):List.<String>of();
+            return options.stream().filter(o->o.startsWith(args[args.length-1].toLowerCase(Locale.ROOT))).toList();
+        }
         List<String> list=args.length==1?ops:args.length==2&&admin&&List.of("next","stop","start").contains(args[0])?rules.rotation:List.of();
         return list.stream().filter(o->o.startsWith(args[args.length-1].toLowerCase(Locale.ROOT))).toList();
     }

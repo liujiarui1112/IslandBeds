@@ -1,5 +1,9 @@
 # 更新记录
 
+## [v1.2.0](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.2.0)
+
+将比赛逻辑与大厅分离，允许在已有大厅设置入口和返回点，语音可独立安装。
+
 ## [v1.1.0](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.1.0)
 
 扩展灵能复活、记忆挑战、基地经营与快速搭路。

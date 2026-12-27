@@ -14,7 +14,17 @@ final class Fighter {
     int waitingSlot,spawnSlot;
     int armor,pick,axe;
     boolean shears;
-    boolean out,left,offline,scored;
+    boolean out,left,offline,scored,prepared;
+    final UUID ticket=UUID.randomUUID();
+    org.bukkit.scoreboard.Scoreboard priorBoard;
+    Ui.Panel queueBoard;
+    void beginWait(Player p){
+        priorBoard=p.getScoreboard();queueBoard=new Ui.Panel();
+    }
+    void endWait(Player p){
+        if(queueBoard!=null&&p!=null&&p.getScoreboard()==queueBoard.board&&priorBoard!=null)p.setScoreboard(priorBoard);
+        priorBoard=null;queueBoard=null;
+    }
     int reborn=-1,lease=-1,shieldUntil,milkUntil,ballUntil,eggUntil,guardUntil;
     boolean quickBridge;
     int lastToggle=-20;

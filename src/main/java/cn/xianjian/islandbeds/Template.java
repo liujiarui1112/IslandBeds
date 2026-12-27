@@ -14,10 +14,9 @@ final class Template extends ChunkGenerator {
     private final BlockData[] palette;
     private final Map<Integer,int[]> chunks;
     private final int y;
-    private final boolean lobby;
 
     Template(JavaPlugin plugin,String id,int y) throws IOException {
-        this.lobby=id.equals("lobby-v1"); this.y=y;
+        this.y=y;
         Map<Integer,int[]> packed=new HashMap<>();
         String path="maps/"+id+".ibm";
         try(var in=new DataInputStream(new BufferedInputStream(Objects.requireNonNull(plugin.getResource(path),path)))) {
@@ -69,7 +68,7 @@ final class Template extends ChunkGenerator {
         };
     }
     @Override public Location getFixedSpawnLocation(World w,Random random) {
-        return lobby?Worlds.arrival(w):new Location(w,.5,y+.05,.5);
+        return new Location(w,.5,y+.05,.5);
     }
     CompletableFuture<Void> prepare(World w,JavaPlugin plugin) {
         var jobs = new ArrayList<CompletableFuture<?>>();
@@ -77,14 +76,13 @@ final class Template extends ChunkGenerator {
             int x=k>>16,z=(short)k;
             jobs.add(w.getChunkAtAsync(x,z,true).thenAccept(c->{
                 // Paper completes chunk loads on the primary thread.
-                if(!lobby && plugin.isEnabled() && Bukkit.getWorld(w.getUID())==w)
+                if(plugin.isEnabled() && Bukkit.getWorld(w.getUID())==w)
                     c.addPluginChunkTicket(plugin);
             }));
         }
         return CompletableFuture.allOf(jobs.toArray(CompletableFuture<?>[]::new));
     }
     void clearWaitingRoom(World w) {
-        if(lobby)return;
         for(var e:chunks.entrySet()) {
             int x=(e.getKey()>>16)*16, z=(short)(int)e.getKey()*16;
             for(int v:e.getValue()) if((v>>>24)>=y-3)

@@ -20,12 +20,10 @@ final class Worlds {
     private final Map<String,Template> templates=new HashMap<>();
     private final Map<UUID,Path> ephemeral=new HashMap<>();
     private Path namespaceDir;
-    World lobby;
 
     Worlds(JavaPlugin plugin) throws IOException {
         this.plugin=plugin;
         maps=Field.load(plugin);
-        templates.put("lobby-v1",new Template(plugin,"lobby-v1",70));
         for(var field:maps.values()){
             Template generator=new Template(plugin,field.id(),field.waitingY());
             templates.put(field.id(),generator);
@@ -35,25 +33,15 @@ final class Worlds {
             centers.put(field.id(),zone);
         }
     }
-    static Location arrival(World w){return new Location(w,-24.5,70.05,.5,-90,10);}
-    static Location arrival(World w,org.bukkit.entity.Player player) {
-        List<Location> taken=w.getPlayers().stream().filter(p->p!=player).map(p->p.getLocation()).toList();
-        for(int dx:new int[]{0,1,2,-1})for(int dz:new int[]{0,1,-1,2,-2}){
-            var pos=arrival(w).add(dx,0,dz);
-            if(taken.stream().anyMatch(l->l.distanceSquared(pos)<.81))continue;
-            pos.setYaw((float)Math.toDegrees(Math.atan2(-(16-dx),-dz)));
-            return pos;
-        }
-        return arrival(w);
+    static boolean managed(World w){
+        return w!=null&&w.getKey().getNamespace().equals(NS)&&w.getKey().getKey().startsWith("round_");
     }
-    static Location entry(World w){return new Location(w,-8.5,67,.5,90,0);}
-    static boolean managed(World w){return w!=null&&w.getKey().getNamespace().equals(NS);}
-    private World create(String key,Template generator,Position spawn,boolean hub) {
+    private World create(String key,Template generator,Position spawn) {
         var wkey=new NamespacedKey(NS,key);
         World w=Bukkit.getWorld(wkey);
-        if(w!=null && !hub)throw new IllegalStateException("场地已占用");
+        if(w!=null)throw new IllegalStateException("场地已占用");
         if(w==null) w=WorldCreator.ofKey(wkey).generateStructures(false).generator(generator)
-            .type(WorldType.FLAT).forcedSpawnPosition(spawn,hub?-90:0,0).createWorld();
+            .type(WorldType.FLAT).forcedSpawnPosition(spawn,0,0).createWorld();
         if(w==null||!w.getKey().equals(wkey))throw new IllegalStateException("无法创建独立游戏世界 "+wkey);
         w.setAutoSave(false); w.setTime(5500);w.setStorm(false);w.setThundering(false);
         w.setGameRule(GameRules.SPAWN_MOBS,false);
@@ -72,40 +60,31 @@ final class Worlds {
         w.setGameRule(GameRules.RESPAWN_RADIUS,0);
         w.setGameRule(GameRules.LOCATOR_BAR,false);
         w.setGameRule(GameRules.WATER_SOURCE_CONVERSION,false);
-        w.setGameRule(GameRules.PVP,!hub);
+        w.setGameRule(GameRules.PVP,true);
         w.setSpawnLocation(generator.getFixedSpawnLocation(w,new Random(0)));
         w.setDifficulty(Difficulty.NORMAL);
         w.setViewDistance(Math.min(10,Bukkit.getViewDistance()));
         w.setSimulationDistance(Math.max(3,Math.min(5,Bukkit.getSimulationDistance())));
         return w;
     }
-    void openLobby() throws IOException {
-        lobby=create("lobby_v1",templates.get("lobby-v1"),Position.block(-25,70,0),true);
-        lobby.getWorldBorder().setCenter(.5,.5);lobby.getWorldBorder().setSize(238);
-        lobby.addPluginChunkTicket(-1,0,plugin);
-        lobby.addPluginChunkTicket(-2,0,plugin);
-        Path path=lobby.getWorldPath().toAbsolutePath().normalize();
-        plugin.getLogger().info("大厅 Lobby v1 · "+path);
-        // Only opt into cleanup when the host uses the expected Paper dimension layout.
-        if(path.endsWith(Path.of("dimensions",NS,"lobby_v1")) && !Files.isSymbolicLink(path.getParent())) {
-            namespaceDir=path.getParent();
-            try(var ds=Files.newDirectoryStream(namespaceDir,"round_*")) {
-                for(Path p:ds)removeOwned(p);
-            }
+    private void discoverDirectory(Path path,String id) throws IOException {
+        if(namespaceDir!=null||!path.endsWith(Path.of("dimensions",NS,id))||
+                Files.isSymbolicLink(path)||Files.isSymbolicLink(path.getParent()))return;
+        namespaceDir=path.getParent();
+        try(var ds=Files.newDirectoryStream(namespaceDir,"round_*")){
+            for(Path p:ds)if(!p.equals(path))removeOwned(p);
         }
-        templates.get("lobby-v1").prepare(lobby,plugin).exceptionally(ex->{
-            plugin.getLogger().log(Level.WARNING,"大厅预加载未完成",ex);return null;
-        });
     }
     World arena(Field field) throws IOException {
         String id="round_"+UUID.randomUUID().toString().replace("-","");
-        var w=create(id,templates.get(field.id()),Position.block(0,field.waitingY(),0),false);
+        var w=create(id,templates.get(field.id()),Position.block(0,field.waitingY(),0));
         var border=w.getWorldBorder();
         // Building, pearls and spectators use Field.inBounds. Keep the striped
         // border out of view at bases until the final shrinking phase.
         border.setCenter(.5,.5); border.setSize(2*field.limit()+257);
         border.setWarningDistance(2);border.setDamageBuffer(0);border.setDamageAmount(2);
         Path path=w.getWorldPath().toAbsolutePath().normalize();
+        discoverDirectory(path,id);
         if(namespaceDir!=null && path.equals(namespaceDir.resolve(id)) && !Files.isSymbolicLink(path)) {
             try {
                 Files.createDirectories(path);
@@ -135,7 +114,7 @@ final class Worlds {
     void removeCage(World w,Field field){templates.get(field.id()).clearWaitingRoom(w);}
     private boolean active(Path p) {return Bukkit.getWorld(new NamespacedKey(NS,p.getFileName().toString()))!=null;}
     void close(World w) {
-        if(w==null || w==lobby || !managed(w) || Bukkit.getWorld(w.getUID())!=w)return;
+        if(w==null || !managed(w) || Bukkit.getWorld(w.getUID())!=w)return;
         if(!w.getPlayers().isEmpty()) {
             plugin.getLogger().warning("场地内仍有玩家，暂不卸载 "+w.getKey());return;
         }
