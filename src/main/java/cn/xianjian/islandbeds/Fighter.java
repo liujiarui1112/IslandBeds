@@ -38,9 +38,10 @@ final class Fighter {
     Field.Point collectingAt;
     boolean parcel,waitingForStar;
     boolean singleRevival,pendingRevival;
-    void resetActions(){
-        recallStart=null;recallDue=0;collectTicks=0;collectingAt=null;parcel=false;waitingForStar=false;
-    }
+    void clearRecall(){recallStart=null;recallDue=0;waitingForStar=false;}
+    void stopCollecting(){collectTicks=0;collectingAt=null;}
+    void clearRepair(){stopCollecting();parcel=false;}
+    void resetActions(){clearRecall();clearRepair();}
     UUID attacker;
     Side track;
     boolean hidden;

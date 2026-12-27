@@ -127,11 +127,16 @@ final class GhostDuels {
         if(!busy(f))return false;
         var bout=active.get(f.id);
         int left=bout.start-game.age;
-        view.draw(p,"§b§l亡灵决斗   §7中岛圆环","§7对手  "+bout.other(f).f.display(),
-            "§8─────────────",left>0?"§e倒计时  "+((left+19)/20)+" 秒":"§a对战中   §f击退 V",
-            "§f将发光的对手击出圆环","§7落入内圈也会落败","§8─────────────",
-            f.team.eliminated?"§7队伍已淘汰 · 仅娱乐":"§d胜利 +1 灵能  §f现有 "+f.team.energy,
-            "§f9 §7右键退出本次决斗",Ui.EXIT_LINE);
+        var other=bout.other(f).f;
+        String name=other.name,tint=other.team.side.tint;
+        view.round(p,false,"§b§l亡灵决斗","§7对手 §f· "+other.team.side.name,
+            name.length()>13?tint+name.substring(0,8):other.display(),
+            name.length()>13?tint+name.substring(8):null,Ui.RULE,
+            left>0?"§e倒计时 "+((left+19)/20)+" 秒":"§a对战中 §f击退 V",
+            "§f击落发光的对手","§7掉入内圈也算输",Ui.RULE,
+            f.team.eliminated?"§7已淘汰 · 仅娱乐":"§d胜利 +1 灵能",
+            f.team.eliminated?null:"§7队伍灵能 §f"+f.team.energy,
+            "§f9 §7右键退出决斗");
         return true;
     }
     boolean withdraw(Fighter f){

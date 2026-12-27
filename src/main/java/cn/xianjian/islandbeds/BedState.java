@@ -6,7 +6,9 @@ final class BedState {
     final int shieldTicks;
     int max;
     private int hearts,until;
-    private boolean repaired;
+    // Forced removal (empty island, elimination or the match clock) is permanent.
+    // A final enemy strike is recoverable. The kit is independent of Squad.teamRevived.
+    private boolean repaired, retired;
     BedState(int max,int shieldTicks){
         this.max=max;this.shieldTicks=shieldTicks;hearts=max;
     }
@@ -14,7 +16,7 @@ final class BedState {
     int hearts(){return hearts;}
     boolean repaired(){return repaired;}
     int remaining(int now){return Math.max(0,until-now);}
-    boolean canRepair(){return !repaired && standing() && hearts<max;}
+    boolean canRepair(){return !retired && !repaired && hearts<max;}
     Result strike(int now){
         if(!standing())return Result.GONE;
         if(remaining(now)>0)return Result.PROTECTED;
@@ -24,14 +26,18 @@ final class BedState {
     }
     boolean repair(){
         if(!canRepair())return false;
-        ++hearts;
+        if(standing())++hearts;
+        else rebuild(1);
         repaired=true;
         return true;
     }
-    void remove(){hearts=0;until=0;}
+    void remove(){hearts=0;until=0;retired=true;}
+    private void rebuild(int capacity){max=capacity;hearts=1;until=0;}
     boolean restoreSingle(){
-        if(standing())return false;
-        max=1;hearts=1;until=0;repaired=true;return true;
+        if(retired||standing())return false;
+        // Spirit always restores exactly one heart. Only an unspent kit can add the second.
+        rebuild(repaired?1:2);
+        return true;
     }
     String display(int now){
         int wait=(remaining(now)+19)/20;

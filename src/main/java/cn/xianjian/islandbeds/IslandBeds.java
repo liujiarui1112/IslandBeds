@@ -37,6 +37,7 @@ public final class IslandBeds extends JavaPlugin {
             getServer().getScheduler().runTaskTimer(this,this::tick,1,1);
             for(Player p:Bukkit.getOnlinePlayers())later(()->arrival(p));
             getLogger().info("IslandBeds ready | host lobby | 4v4v4v4 | "+Rules.MIN+"-"+Rules.CAP+" | "+rules.rotation+" | Fe/Au/D "+rules.multiplier+"x | E "+rules.emeraldMultiplier+"x");
+            getLogger().info("Bed kit "+rules.base.repair/20+"s | engineer clear "+rules.base.removeEvery/20+"s, repair "+rules.base.repairEvery/20+"s");
         } catch(Exception e) {
             getLogger().log(Level.SEVERE,"无法启用云岛起床战争，请检查配置和 Paper 版本。",e);
             getServer().getPluginManager().disablePlugin(this);

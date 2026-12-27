@@ -4,14 +4,16 @@ import org.bukkit.configuration.file.FileConfiguration;
 
 final class BaseSettings {
     final int hearts,shield,repair,storeEvery,percent;
-    final int repairEvery,enemyAge,enemyMargin,bedMargin,channel,combat,cooldown;
+    final int removeEvery,repairEvery,enemyAge,enemyMargin,bedMargin,channel,combat,cooldown;
     BaseSettings(FileConfiguration c){
         hearts=num(c,"bed.hearts",3,1,5);
         shield=20*num(c,"bed.shield-seconds",30,1,300);
         repair=20*num(c,"bed.repair-seconds",20,1,60);
         storeEvery=20*num(c,"base.assistant.interval-seconds",30,1,120);
         percent=num(c,"base.assistant.percent",60,1,100);
-        repairEvery=20*num(c,"base.bridge.interval-seconds",1,1,180);
+        // Reuse the previous shared interval only for clearing enemy blocks.
+        removeEvery=20*num(c,"base.bridge.interval-seconds",1,1,180);
+        repairEvery=20*num(c,"base.bridge.repair-interval-seconds",2,1,180);
         enemyAge=20*num(c,"base.bridge.enemy-age-seconds",60,1,3600);
         // Pre-1.3.1 annulus keys are obsolete. Keep the 1.3.1 margin only for allied repairs.
         enemyMargin=num(c,"base.bridge.enemy-margin",40,0,100);

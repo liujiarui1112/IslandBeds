@@ -27,7 +27,7 @@ final class BaseTest {
         assertEquals(BROKEN,b.strike(1201));
         assertFalse(b.standing());
         assertEquals(GONE,b.strike(1202));
-        assertFalse(b.repair());
+        assertTrue(b.canRepair());
     }
     @Test void oneRepairIsSharedAndDoesNotResetProtection(){
         var b=new BedState(3,600);
@@ -49,7 +49,8 @@ final class BaseTest {
             var r=new BaseSettings(c);
             assertEquals(3,r.hearts);assertEquals(600,r.shield);assertEquals(400,r.repair);
             assertEquals(60,r.channel);assertEquals(100,r.combat);assertEquals(1200,r.cooldown);
-            assertEquals(600,r.storeEvery);assertEquals(60,r.percent);assertEquals(20,r.repairEvery);
+            assertEquals(600,r.storeEvery);assertEquals(60,r.percent);
+            assertEquals(20,r.removeEvery);assertEquals(40,r.repairEvery);
             assertEquals(1200,r.enemyAge);
             assertFalse(r.removable(400,1599));assertTrue(r.removable(400,1600));
             assertEquals(6,r.bedMargin);assertEquals(40,r.enemyMargin);
@@ -159,6 +160,22 @@ final class BaseTest {
             assertThrows(IllegalArgumentException.class,()->new BaseSettings(cfg));
         }
     }
+    @Test void legacyEngineerIntervalOnlySetsEnemyRemoval(){
+        var c=new YamlConfiguration();
+        c.set("base.bridge.interval-seconds",1);
+        var r=new BaseSettings(c);
+        assertEquals(20,r.removeEvery);assertEquals(40,r.repairEvery);
+        c.set("base.bridge.interval-seconds",3);
+        assertEquals(60,new BaseSettings(c).removeEvery);
+        assertEquals(40,new BaseSettings(c).repairEvery);
+        c.set("base.bridge.repair-interval-seconds",5);
+        var custom=new BaseSettings(c);
+        assertEquals(60,custom.removeEvery);assertEquals(100,custom.repairEvery);
+        for(int bad:new int[]{0,181}){
+            c.set("base.bridge.repair-interval-seconds",bad);
+            assertThrows(IllegalArgumentException.class,()->new BaseSettings(c));
+        }
+    }
     @Test void oldAnnulusCannotKeepABlindSpotOrOverrideNewMargin()throws Exception{
         var c=new YamlConfiguration();
         c.set("base.bridge.min-radius",6);
@@ -167,7 +184,7 @@ final class BaseTest {
         c.set("base.bridge.enemy-age-seconds",75);
         var r=new BaseSettings(c);
         assertEquals(6,r.bedMargin);
-        assertEquals(40,r.repairEvery);
+        assertEquals(40,r.removeEvery);assertEquals(40,r.repairEvery);
         assertEquals(1500,r.enemyAge);
         assertEquals("工程师助手",Squad.Facility.BRIDGE.title);
         assertEquals("bridge",Squad.Facility.BRIDGE.key);
@@ -191,11 +208,59 @@ final class BaseTest {
         var green=new BaseSettings.Share();
         assertEquals(0,green.transfer(1,60));assertEquals(1,green.transfer(1,60));
     }
-    @Test void oneHeartRestorationCannotReopenRepairs(){
+    private static BedState brokenBed(){
         var b=new BedState(3,600);
         assertFalse(b.restoreSingle());
-        b.remove();assertTrue(b.restoreSingle());assertEquals(1,b.hearts());
-        assertEquals(1,b.max);assertFalse(b.repair());assertTrue(b.repaired());
-        assertEquals(BROKEN,b.strike(10));assertFalse(b.standing());
+        assertEquals(DAMAGED,b.strike(0));
+        assertEquals(DAMAGED,b.strike(600));
+        assertEquals(BROKEN,b.strike(1200));
+        return b;
+    }
+    @Test void kitCanRebuildExactlyOnceAfterFinalStrike(){
+        var b=brokenBed();
+        assertTrue(b.canRepair());assertTrue(b.repair());
+        assertEquals(1,b.hearts());assertEquals(1,b.max);
+        assertTrue(b.repaired());assertFalse(b.repair());
+        assertEquals(0,b.remaining(1201));assertEquals(BROKEN,b.strike(1201));
+        assertFalse(b.repair());assertFalse(b.standing());
+    }
+    @Test void spiritBedCanBeRepairedToTwoHeartsAndGetsNormalHitProtection(){
+        var b=brokenBed();
+        assertTrue(b.restoreSingle());assertEquals(1,b.hearts());
+        assertFalse(b.repaired());assertEquals(2,b.max);
+        assertTrue(b.repair());assertEquals(2,b.hearts());assertFalse(b.repair());
+        assertEquals(DAMAGED,b.strike(1201));assertEquals(1,b.hearts());
+        assertEquals(PROTECTED,b.strike(1800));assertFalse(b.repair());
+        assertEquals(BROKEN,b.strike(1801));assertFalse(b.repair());
+    }
+    @Test void spiritFirstCanSaveTheKitUntilTheBedFallsAgain(){
+        var b=brokenBed();
+        assertTrue(b.restoreSingle());assertTrue(b.canRepair());
+        assertEquals(BROKEN,b.strike(1201));assertTrue(b.repair());
+        assertEquals(1,b.hearts());assertTrue(b.repaired());
+        assertEquals(1,b.max);
+        assertEquals(BROKEN,b.strike(1202));assertFalse(b.repair());
+    }
+    @Test void kitFirstLeavesSpiritRestorationAvailableButNeverResetsKit(){
+        var b=brokenBed();
+        assertTrue(b.repair());assertFalse(b.restoreSingle());
+        assertEquals(BROKEN,b.strike(1201));assertTrue(b.restoreSingle());
+        assertEquals(1,b.hearts());assertTrue(b.repaired());assertEquals(1,b.max);
+        assertEquals(BROKEN,b.strike(1202));assertFalse(b.repair());
+    }
+    @Test void toppingUpOriginalBedConsumesTheSameKitAsRebuilding(){
+        var b=new BedState(3,600);
+        b.strike(0);b.strike(600);assertTrue(b.repair());
+        assertEquals(2,b.hearts());assertEquals(600,b.remaining(600));
+        b.strike(1200);assertEquals(BROKEN,b.strike(1800));
+        assertFalse(b.repair());assertTrue(b.restoreSingle());
+        assertEquals(BROKEN,b.strike(1801));assertFalse(b.repair());
+    }
+    @Test void globalRemovalAlsoClosesAlreadyBrokenBeds(){
+        var b=brokenBed();
+        b.remove();
+        assertFalse(b.repaired());assertFalse(b.canRepair());
+        assertFalse(b.repair());assertFalse(b.restoreSingle());
+        assertEquals(0,b.hearts());
     }
 }

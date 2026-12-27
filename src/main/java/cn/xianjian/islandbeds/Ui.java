@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 
 final class Ui {
     private static final LegacyComponentSerializer SECTION=LegacyComponentSerializer.legacySection();
-    static final String BRAND="§6§l起床战争 §8· §f4v4v4v4", PREFIX="§6[起床] §f";
+    static final String BRAND="§6§l起床战争 §f4v4v4v4", PREFIX="§6[起床] §f";
     static final NamespacedKey KIND=new NamespacedKey("islandbeds","kind");
     static Component c(String s){return SECTION.deserialize(s).decoration(TextDecoration.ITALIC,false);}
     static void say(CommandSender p,String s){p.sendMessage(c(PREFIX+s));}
@@ -26,7 +26,17 @@ final class Ui {
         return c("§e§n["+label+"]").clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand(command))
             .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(c("§f"+hint)));
     }
-    static final String EXIT_LINE="§e/bw lobby §f返回大厅 §c(退出本局)";
+    static final String RULE="§8────────";
+    static final int SIDEBAR_ROWS=15;
+    // A sidebar line is one score. Embedded newlines do not reserve a second score.
+    static String[] roundLines(boolean finished,String... content){
+        int n=content.length;
+        if(n>SIDEBAR_ROWS-2)throw new IllegalArgumentException("No room for the two lobby rows");
+        var lines=Arrays.copyOf(content,n+2);
+        lines[n]="§e/bw lobby";
+        lines[n+1]=finished?"§f返回大厅":"§f返回大厅§c即退赛";
+        return lines;
+    }
     static void afterLeave(Player p){
         p.sendMessage(c("§a已原地退出。 ").append(link("返回大厅","/bw lobby idle","传送到管理员设置的大厅点")));
     }
@@ -90,7 +100,7 @@ final class Ui {
     static final class Panel {
         final Scoreboard board=Bukkit.getScoreboardManager().getNewScoreboard();
         final Objective side=board.registerNewObjective("ib",Criteria.DUMMY,c(BRAND));
-        private final String[] last=new String[15];
+        private final String[] last=new String[SIDEBAR_ROWS];
         Panel(){side.numberFormat(NumberFormat.blank());}
 
         // RaceClock rotates the ordinary SIDEBAR on every board. The vanilla HUD prefers the
@@ -124,15 +134,16 @@ final class Ui {
             for(var other:roster)teams.get(other.team.side).addEntry(other.name);
             side.setDisplaySlot(sidebar(viewer.team.side));
         }
+        void round(Player p,boolean finished,String... body){draw(p,roundLines(finished,body));}
         void draw(Player p,String... lines) {
             if(p.getScoreboard()!=board)p.setScoreboard(board);
-            for(int i=0;i<15;i++) {
+            for(int i=0;i<SIDEBAR_ROWS;i++) {
                 String str=i<lines.length?lines[i]:null;
                 if(Objects.equals(str,last[i]))continue;
                 last[i]=str;
                 Score sc=side.getScore("§"+Integer.toHexString(i));
                 if(str==null)sc.resetScore();
-                else {sc.setScore(15-i);sc.customName(c(str));}
+                else {sc.setScore(SIDEBAR_ROWS-i);sc.customName(c(str));}
             }
         }
     }

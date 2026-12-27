@@ -297,9 +297,18 @@ final class Match {
         Ui.title(p,"§d灵能复活","§f护甲与队伍升级保留 · 重新出战",34);
         panel(p);
     }
-    boolean restoreBed(Squad t){
+    enum Restoration { KIT, SPIRIT }
+    boolean bedsOpen(){return phase==Phase.RUNNING && age<rules.events[4];}
+    boolean restoreBed(Squad t,Restoration source){
+        if(!bedsOpen()||t.eliminated||t.bed.standing()||t.footData==null||t.headData==null)return false;
         var foot=t.base.foot().block(world);var head=t.base.head().block(world);
-        if(!foot.isEmpty()||!head.isEmpty()||!t.bed.restoreSingle())return false;
+        // Validate both spaces before spending either of the two independent opportunities.
+        if(!foot.isEmpty()||!head.isEmpty())return false;
+        boolean restored=switch(source){
+            case KIT -> t.bed.repair();
+            case SPIRIT -> !t.teamRevived && t.bed.restoreSingle();
+        };
+        if(!restored)return false;
         foot.setBlockData(t.footData,false);head.setBlockData(t.headData,false);
         forPlayers(p->{
             if(!canPlay(member(p)))return;
@@ -327,12 +336,19 @@ final class Match {
         if(i==4){
             // Resolve all beds first, then send one alarm per listener, even when four beds fall together.
             var broken=EnumSet.noneOf(Side.class);
-            for(var t:teams.values())if(t.bed.standing()){
-                broken.add(t.side);
-                destroy(t,null);
+            for(var t:teams.values()){
+                if(t.bed.standing()){
+                    broken.add(t.side);
+                    destroy(t,null);
+                }else{
+                    t.bed.remove();
+                    bases.clearRepairs(t);
+                }
             }
-            say("§c所有床都已消失。§f仍可花 4 点复活一人、12 点复活全队，均不复床。决胜阶段关闭复活。");
+            say("§c全场拆床，维修已关闭。§f仍可花 4 点复活一人、12 点复活全队，均不复床。决胜阶段关闭复活。");
             forPlayers(p->{
+                plugin.shop.refreshTeam(this,p);
+                spirits.refresh(p);
                 Ui.title(p,"§c全场拆床","§f最后存活的队伍获胜",50);
                 if(!broken.isEmpty())Ui.bedAlarm(p,broken.contains(member(p).team.side));
             });
@@ -426,6 +442,7 @@ final class Match {
                 forPlayers(p->{
                     Ui.bedHit(p);
                     if(member(p).team==t){
+                        plugin.shop.refreshTeam(this,p);
                         Ui.title(p,t.side.name+"§c的床受损  "+t.bed.hearts()+" / "+t.bed.max,"§b保护 "+rules.base.shield/20+" 秒 §8· §f仍可重生",40);
                     }else Ui.bar(p,t.side.name+"§f的床受损   "+t.bed.display(age));
                 });
@@ -442,9 +459,15 @@ final class Match {
             forPlayers(p->{
                 boolean own=member(p).team==t;
                 Ui.bedAlarm(p,own);
-                if(own)Ui.title(p,t.side.name+"§c的床已被摧毁","§f下次阵亡将进入岛后记忆赛",55);
+                if(own){
+                    plugin.shop.refreshTeam(this,p);
+                    spirits.refresh(p);
+                    Ui.title(p,t.side.name+"§c的床已被摧毁","§f下次阵亡将进入岛后记忆赛",55);
+                }
                 else Ui.bar(p,t.side.name+"§f的床已被摧毁  §8·  "+breaker.display());
             });
+            if(t.bed.canRepair()&&bedsOpen())teamMessage(t,bases.instructions());
+            if(!t.teamRevived)teamMessage(t,"§d阵亡队员可用 12 点灵能恢复一心床并复活全队。");
         }
         // A respawn earned before a break is honoured. A disconnected seat is released.
         for(var f:roster.values())if(f.team==t && f.offline && f.remains())dropSeat(f);
@@ -500,7 +523,7 @@ final class Match {
         if(!canPlay(f))return;
         Player p=f.online();Fighter killer=credit(f,by);
         boolean last=forfeit||!f.team.bed.standing();
-        if(f.parcel&&f.team.bed.canRepair())teamMessage(f.team,"§e维修件遗失，仍可去钻石岛重新领取。");
+        if(f.parcel&&bedsOpen()&&!f.team.bed.repaired())teamMessage(f.team,"§e维修套件遗失，床受损或被摧毁时可去钻石岛重新领取。");
         f.resetActions();
         if(p!=null){p.closeInventory();if(f.hidden)Gear.reveal(this,f);}
         f.deaths++;f.out=last;f.reborn=last?-1:age+rules.respawn;
@@ -642,12 +665,12 @@ final class Match {
         if(phase==Phase.WAITING){
             var view=f.queueBoard;if(view==null)return;
             int size=roster.size();boolean manual=Rules.manual(size);
-            String state=!ready?"§7正在加载地图":countdown>=0?"§a将在 "+Rules.time(countdown)+" 后开局":
+            String state=!ready?"§7正在加载地图":countdown>=0?"§a开局倒计时 §f"+Rules.time(countdown):
                 size<Rules.MIN?"§e再来 1 人可准备":"§e等待全员准备";
-            view.draw(p,"§8──────────────","§7地图   §f"+map.name(),"§7人数   §e"+size+" §8/ §f16"," ",
-                manual?"§7已准备   §a"+votes()+" §7/ §f"+size:"§f最多 4 队 · 每队最多 4 人",state,"",
-                manual?(f.prepared?"§a你已准备，点击可取消":"§e点击聊天栏准备"):"§7满 4 人自动计时",
-                "§7聊天栏可原地退出","§8──────────────");
+            view.draw(p,"§f"+map.name(),Ui.RULE,"§7人数 §e"+size+"§7/§f16",
+                manual?"§7已准备 §a"+votes()+"§7/§f"+size:"§7每队最多 §f4 人",state,Ui.RULE,
+                manual?(f.prepared?"§a已准备 §7可取消":"§e点聊天栏准备"):"§7满 4 人自动计时",
+                "§7聊天栏可原地退出");
             return;
         }
         if(!plugin.sessions.in(p))return;
@@ -658,17 +681,29 @@ final class Match {
         for(Squad t:teams.values()) {
             String mark=t.starters==0?"§7未参赛":t.eliminated?"§c✕":t.waitingForRevival?"§d闯关中":
                 t.bed.standing()?t.bed.display(age):"§f"+remaining(t)+" 人";
-            line[i++]=t.side.name+"  "+mark+(f.team==t?"  §7◀ 你":"");
+            line[i++]=t.side.name+" "+mark+(f.team==t?" §f你":"");
         }
-        String soon=phase==Phase.FINISHED?"§e返回大厅  "+Rules.time(finishTicks):
-            "§f"+Rules.STAGES[Math.min(stage,6)]+"  §e"+Rules.time(rules.events[Math.min(stage,6)]-age);
-        String bridge=spirits.observing(f)?(f.team.eliminated?"§b6 亡灵决斗 §7· 仅娱乐":"§b6 决斗 §f7 §7记忆赛 §f9 §d交易所"):canPlay(f)&&Gear.wool(p.getInventory().getItemInMainHand().getType())?f.bridgeState():" ";
-        String souls=!f.team.bed.standing()||f.team.energy>0?"§d队伍灵能 §f"+f.team.energy:" ";
-        view.draw(p,"§7"+map.name()+"   §f"+Rules.time(age),souls,soon,"§8─────────────",
-            line[0],line[1],line[2],line[3],"§8─────────────",
-            "§7击杀 §f"+f.kills+"  §7终杀 §b"+f.finals,"§7破床     §c"+f.beds,bridge,
-            phase==Phase.FINISHED?"§e本局已结束":f.out?(f.team.eliminated?"§e旁观中  §7/bw lobby":"§d记忆赛 §f/bw puzzle"):!f.team.bed.standing()?"§c无床 · 阵亡可闯关":"§a床仍在 · 可重生",
-            bases.panel(f),phase==Phase.RUNNING?Ui.EXIT_LINE:"§e/bw lobby §f返回大厅");
+        boolean finished=phase==Phase.FINISHED;
+        int next=Math.min(stage,6);
+        String event=next==5?"禁复活缩圈":Rules.STAGES[next];
+        String soon=finished?"§e返回大厅 §f"+Rules.time(finishTicks):
+            "§f"+event+" §e"+Rules.time(rules.events[next]-age);
+        String action=canPlay(f)&&Gear.wool(p.getInventory().getItemInMainHand().getType())?f.bridgeState():Ui.RULE;
+        String state=f.team.bed.standing()?"§a有床 · 可重生":"§c无床 · 可闯关";
+        String tip=bases.panel(f);
+        if(finished){
+            state="§e本局已结束";tip=null;
+        }else if(f.out){
+            action=f.team.eliminated?"§b6 决斗 §7仅娱乐":"§b6 决斗 §f7 记忆赛";
+            state=f.team.eliminated?"§7淘汰 · 旁观中":"§d9 亡灵交易所";
+            tip=f.team.eliminated?null:"§f/bw puzzle";
+        }else if(f.reborn>=0){
+            state="§e重生 §f"+Rules.time(f.reborn-age);
+        }
+        view.round(p,finished,"§f"+map.name(),"§7用时 §f"+Rules.time(age),soon,Ui.RULE,
+            line[0],line[1],line[2],line[3],
+            "§7击杀 §f"+f.kills+" §7终杀 §b"+f.finals,"§7破床 §c"+f.beds+" §7灵能 §d"+f.team.energy,
+            action,state,tip);
     }
     void abort(){
         if(phase==Phase.CLOSED)return;

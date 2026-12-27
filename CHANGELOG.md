@@ -1,5 +1,9 @@
 # 更新记录
 
+## [v1.3.4](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.3.4)
+
+分别设置清理与修补的间隔和边界，调整工程师助手的判定条件。
+
 ## [v1.3.3](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.3.3)
 
 改进中岛清路，按有效队伍保留最多三条连通路线，并处理近距离火球命中。

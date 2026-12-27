@@ -17,15 +17,26 @@ final class Bases {
 
     Bases(Match g){game=g;cfg=g.rules.base;}
     String instructions(){
-        return "§b维修任务 §8· §f在任意钻石点潜行 "+cfg.repair/20+" 秒，带维修件回出生点补 1 心。每队每局一次。";
+        return "§b维修套件 §8· §f在任意钻石点潜行 "+cfg.repair/20+" 秒，带回己方出生点补 1 心。破床后也能重建，只救床。每队一次，全场拆床前有效。";
+    }
+    String repairStatus(Fighter f){
+        var bed=f.team.bed;
+        if(!game.bedsOpen()||f.team.eliminated)return "§7维修已关闭";
+        if(bed.repaired())return "§7本队本局维修机会已使用";
+        if(!bed.canRepair())return "§a床满血，本队还可维修一次";
+        if(f.parcel)return "§e携带维修套件，回己方出生点交付";
+        if(f.team.teamRevived&&bed.standing())return "§a灵能复活的一心床可补到 2 心";
+        return bed.standing()?"§a可修复 1 心，每队一次":"§a可重建一心床，不复活队员";
     }
     String panel(Fighter f){
         if(!game.canPlay(f))return null;
-        if(f.parcel)return "§e维修件 → 回出生点";
-        if(f.team.bed.canRepair())return "§b钻石岛潜行 "+cfg.repair/20+"s 可维修";
+        if(game.bedsOpen()&&f.team.bed.canRepair()){
+            if(f.parcel)return "§e套件 → 出生点";
+            return "§b钻石岛潜行 "+cfg.repair/20+"s";
+        }
         if(f.team.facilities.contains(RECALL)&&f.team.bed.standing())
-            return f.waitingForStar?"§e无羊毛，请腾 1 格":f.recallUntil>game.age?"§7回城冷却 "+Rules.time(f.recallUntil-game.age):"§b回城星 §f手持右键";
-        return "§7基地经营 §f/bw base";
+            return f.waitingForStar?"§e请腾 1 格领星":f.recallUntil>game.age?"§7回城冷却 "+Rules.time(f.recallUntil-game.age):"§b右键回城星";
+        return "§7基地 §f/bw base";
     }
     static int stock(Squad t,Material currency){
         return t.vault.stock(currency);
@@ -33,19 +44,15 @@ final class Bases {
     void info(Player p,Fighter f){
         var t=f.team;
         Ui.say(p,t.side.name+" §f基地经营    "+(t.bed.standing()?t.bed.display(game.age):"§c床已消失"));
-        if(t.bed.standing()){
-            if(t.bed.repaired())Ui.say(p,"§7本局维修机会已使用。");
-            else if(f.parcel)Ui.say(p,"§e已持有维修件，回到自家出生点即可交付。");
-            else if(t.bed.canRepair())Ui.say(p,instructions());
-            else Ui.say(p,"§a床满血，尚未消耗维修机会。");
-        }
+        Ui.say(p,repairStatus(f));
+        if(game.bedsOpen()&&t.bed.canRepair()&&!f.parcel)Ui.say(p,instructions());
         for(var type:Squad.Facility.values()){
             int cost=game.plugin.shop.catalog.facilities.get(type);
             String line="§b"+type.title+" §8· ";
             if(!t.facilities.contains(type))line+="§7在团队升级处花 §b"+cost+" 颗钻石 §7解锁";
             else line+=switch(type){
                 case ASSISTANT->"§f队伍箱 "+stock(t,Material.IRON_INGOT)+" 铁   §6"+stock(t,Material.GOLD_INGOT)+" 金  §b"+stock(t,Material.DIAMOND)+" 钻  §a"+stock(t,Material.EMERALD)+" 绿宝石 §7· "+t.vault.pages.size()+" 页";
-                case BRIDGE->"§a已清 "+t.removedBlocks+" 格   已修 "+t.repairedBlocks+" 格   §e待修 "+game.powers.pending(t)+" 格";
+                case BRIDGE->"§f每 "+cfg.removeEvery/20+" 秒清 1 格，每 "+cfg.repairEvery/20+" 秒补 1 格   §a已清 "+t.removedBlocks+" 格   已修 "+t.repairedBlocks+" 格   §e待修 "+game.powers.pending(t)+" 格";
                 case RECALL->!t.bed.standing()?"§c已停用":f.recallUntil>game.age?"§7冷却 "+Rules.time(f.recallUntil-game.age):
                     f.waitingForStar?"§e请腾空一个背包格领取回城星":"§a手持回城星，右键后原地站定";
             };
@@ -66,10 +73,11 @@ final class Bases {
                 game.teamMessage(t,"§f每 "+cfg.storeEvery/20+" 秒将基地资源点 "+cfg.percent+"% 的铁、金、钻石和绿宝石收进队伍箱，满页自动扩容。");
             }
             case BRIDGE->{
+                t.nextRemoval=game.age+cfg.removeEvery;
                 t.nextRepair=game.age+cfg.repairEvery;
                 game.teamMessage(t,"§c清理敌方 §f· 从床的两格水平外扩 "+cfg.enemyMargin+" 格，含斜角，不限高度。");
                 game.teamMessage(t,"§a修补己方 §f· 从较近的床格算起，横、纵、高度差合计不超过 "+cfg.bedMargin+" 格，上下对称。");
-                game.teamMessage(t,"§f每 "+cfg.repairEvery/20+" 秒清 1 格放满 "+cfg.enemyAge/20+" 秒的敌方建筑，同时补 1 格被敌人拆掉或炸毁的己方建筑。");
+                game.teamMessage(t,"§f每 "+cfg.removeEvery/20+" 秒清 1 格放满 "+cfg.enemyAge/20+" 秒的敌方建筑，每 "+cfg.repairEvery/20+" 秒补 1 格被敌人拆掉或炸毁的己方建筑。");
             }
             case RECALL->{
                 openPad(t);
@@ -119,10 +127,14 @@ final class Bases {
         line+="\n§b"+stock(t,Material.DIAMOND)+" 钻  §a"+stock(t,Material.EMERALD)+" 绿宝石";
         if(!line.equals(stockLabel.put(t,line)))stores.get(t).text(Ui.c(line));
     }
+    void clearRepairs(Squad t){
+        for(var f:game.roster.values())if(f.team==t)f.clearRepair();
+    }
     void bedGone(Squad t){
         List<Entity> pad=pads.remove(t);if(pad!=null)pad.forEach(Entity::remove);
         for(var f:game.roster.values())if(f.team==t){
-            f.resetActions();
+            f.clearRecall();
+            if(!game.bedsOpen()||!t.bed.canRepair())f.clearRepair();
             var p=f.online();
             if(p!=null&&game.plugin.match(p)==game){
                 for(int n=0;n<36;n++)if(star(p.getInventory().getItem(n)))p.getInventory().setItem(n,null);
@@ -225,40 +237,54 @@ final class Bases {
         if(f.waitingForStar&&game.age%5==0)issueStar(p,f);
         if(f.recallStart!=null){
             recall(p,f,at);
-            if(f.recallStart!=null){f.collectingAt=null;f.collectTicks=0;return;}
+            if(f.recallStart!=null){f.stopCollecting();return;}
             at=p.getLocation();
         }
         Squad t=f.team;
-        if(!t.bed.canRepair())return;
+        if(!game.bedsOpen()||t.eliminated||!t.bed.canRepair())return;
         if(f.parcel){
-            if(t.base.spawn().distance2(at)<=9 && t.bed.repair()){
-                for(Fighter mate:game.roster.values())if(mate.team==t){
-                    mate.parcel=false;mate.collectingAt=null;mate.collectTicks=0;
+            if(t.base.spawn().distance2(at)<=9){
+                boolean rebuilding=!t.bed.standing();
+                if(rebuilding){
+                    if(!game.restoreBed(t,Match.Restoration.KIT)){
+                        if(game.age%40==0)Ui.bar(p,"§e床位被占用，已保留套件。请清空原床两格。");
+                        return;
+                    }
+                    openPad(t);
+                }else if(!t.bed.repair()){
+                    return;
                 }
-                game.say(t.side.name+" §f完成维修，床恢复 1 心   "+t.bed.display(game.age));
-                game.teamMessage(t,"§a"+p.getName()+" 已送回维修件。§7本队本局维修机会已用完。");
+                clearRepairs(t);
+                game.say(t.side.name+(rebuilding?" §f用维修套件重建了一心床   ":" §f完成维修，床恢复 1 心   ")+t.bed.display(game.age));
+                game.teamMessage(t,"§a"+p.getName()+" 已送回维修套件。§7本队本局维修机会已用完。");
+                if(rebuilding)game.teamMessage(t,"§b恢复正常重生。§f已阵亡的队员仍需用灵能复活，灵能和复活次数不变。");
                 game.forPlayers(to->{
-                    if(game.member(to).team==t)Ui.sound(to,Sound.BLOCK_ANVIL_USE,1.4f);
+                    if(game.member(to).team==t){
+                        Ui.sound(to,Sound.BLOCK_ANVIL_USE,1.4f);
+                        game.plugin.shop.refreshTeam(game,to);
+                        if(rebuilding)game.spirits.refresh(to);
+                    }
                     game.panel(to);
                 });
-            }else if(game.age%40==0)Ui.bar(p,"§e携带维修件 §8· §f回己方出生点交付");
+            }else if(game.age%40==0)Ui.bar(p,"§e携带维修套件 §8· §f回己方出生点交付");
             return;
         }
         var node=atDiamond(at);
         if(node==null||!p.isSneaking()||!grounded(at)){
             if(f.collectTicks>0)Ui.bar(p,"§e维修采集中断 §8· §f可重新潜行领取");
-            else if(node!=null&&game.age%40==0)Ui.bar(p,"§b在这里潜行 "+cfg.repair/20+" 秒领取维修件");
-            f.collectingAt=null;f.collectTicks=0;return;
+            else if(node!=null&&game.age%40==0)Ui.bar(p,"§b在这里潜行 "+cfg.repair/20+" 秒领取维修套件");
+            f.stopCollecting();return;
         }
         if(f.collectingAt!=node){f.collectingAt=node;f.collectTicks=0;}
         if(++f.collectTicks>=cfg.repair){
             f.parcel=true;f.collectTicks=0;f.collectingAt=null;
-            Ui.ok(p,"已取得维修件，回到己方出生点交付");
-            Ui.say(p,"§e已取得维修件。§f走回己方出生点"+(t.facilities.contains(RECALL)?"或手持 §b回城星 §f右键":"")+"§f，交付后修复 1 心。");
+            Ui.ok(p,"已取得维修套件，回到己方出生点交付");
+            Ui.say(p,"§e已取得维修套件。§f走回己方出生点"+(t.bed.standing()&&t.facilities.contains(RECALL)?"或手持 §b回城星 §f右键":"")+"§f，交付后"+(t.bed.standing()?"修复 1 心。":"重建一心床。"));
+            game.plugin.shop.refreshTeam(game,p);
             game.panel(p);
         }else if(f.collectTicks==1||f.collectTicks%5==0){
             int ticks=cfg.repair-f.collectTicks;
-            Ui.bar(p,"§b采集维修件 §8· §f保持潜行 "+Shop.compact(ticks/20.0)+" 秒");
+            Ui.bar(p,"§b采集维修套件 §8· §f保持潜行 "+Shop.compact(ticks/20.0)+" 秒");
         }
     }
     void clear(){

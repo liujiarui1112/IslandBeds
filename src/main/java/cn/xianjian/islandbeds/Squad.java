@@ -31,7 +31,7 @@ final class Squad {
     int energy;
     boolean waitingForRevival,teamRevived;
     final EnumSet<Facility> facilities=EnumSet.noneOf(Facility.class);
-    int assistantStart=-1,nextRepair,repairedBlocks,removedBlocks;
+    int assistantStart=-1,nextRemoval,nextRepair,repairedBlocks,removedBlocks;
     int starters;
     boolean eliminated;
     int sharp,protection,haste,forge,heal,alarmUntil;

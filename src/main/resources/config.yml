@@ -17,8 +17,9 @@ reconnect-seconds: 60
 victory-seconds: 10
 
 # 敌方每成功拆一次扣一颗心。免伤只保护床，不保护玩家。
-# 剩余心数大于零且未满时，可去任意外岛钻石点持续潜行，再把维修件带回己方出生处。
-# 唯一一次机会在交付成功时消耗。修复不会延长保护或复活已消失的床。
+# 床受损或被敌人摧毁时，存活队员可在任意钻石矿点连续潜行，再将维修套件带回己方出生点。
+# 全场拆床前，交付成功才消耗每队一次的维修机会。破床后可重建一心床，不复活队员。
+# 维修和 12 灵能复活互相独立，先后不限。灵能复出的一心床可补到两心，补心不延长保护。
 bed:
   hearts: 3
   shield-seconds: 30
@@ -31,11 +32,12 @@ base:
     interval-seconds: 30
     percent: 60
   bridge:
-    # 工程师助手每轮可清 1 格敌方建筑，同时补 1 格己方建筑。均以较近的床头或床尾为准。
+    # 工程师助手独立计时。interval-seconds 控制清敌方，repair-interval-seconds 控制补己方。
     # enemy-margin 只控制敌方清理。水平 X、Z 各不超过 40 格，含斜角，不限高度。
     # bed-margin 只控制己方修补。X、Y、Z 三个坐标差的绝对值之和不超过 6 格，床上床下对称。
     # 仅补回被敌人拆掉或炸毁的己方建筑，同队手拆和系统清理不补。旧 min-radius 和 radius 不再生效。
     interval-seconds: 1
+    repair-interval-seconds: 2
     enemy-age-seconds: 60
     enemy-margin: 40
     bed-margin: 6

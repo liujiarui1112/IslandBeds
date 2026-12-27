@@ -369,10 +369,15 @@ final class Powers {
     }
     private void maintain(){
         for(Squad t:game.teams.values()){
-            if(t.eliminated||!t.facilities.contains(Squad.Facility.BRIDGE)||game.age<t.nextRepair)continue;
-            t.nextRepair=game.age+game.rules.base.repairEvery;
-            removeOne(t);
-            restoreOne(t);
+            if(t.eliminated||!t.facilities.contains(Squad.Facility.BRIDGE))continue;
+            if(game.age>=t.nextRemoval){
+                t.nextRemoval=game.age+game.rules.base.removeEvery;
+                removeOne(t);
+            }
+            if(game.age>=t.nextRepair){
+                t.nextRepair=game.age+game.rules.base.repairEvery;
+                restoreOne(t);
+            }
         }
     }
     private static BridgePaths.Cell pos(Block b){

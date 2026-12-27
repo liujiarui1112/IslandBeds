@@ -87,7 +87,8 @@ final class Shop {
         v.slot(1,Ui.icon(t.side.block("BED"),t.side.name+" §f"+(t.bed.standing()?t.bed.display(v.game.age):"§c床已消失"),
             "§7每次拆床扣 1 心，保护 "+cfg.shield/20+" 秒",
             "§7钻石岛矿点潜行 "+cfg.repair/20+" 秒后回出生点",
-            !t.bed.standing()?"§c不能复活已消失的床":t.bed.repaired()?"§7维修机会已使用":f.parcel?"§e已取得维修件，带回出生点":"§a本局可维修 1 次"),null);
+            "§7全场拆床前，可补 1 心或重建一心床",
+            v.game.bases.repairStatus(f)),null);
         for(var type:Squad.Facility.values()){
             int price=catalog.facilities.get(type);
             boolean owned=t.facilities.contains(type);
@@ -106,7 +107,7 @@ final class Shop {
                     lines.add("§7仅清理其他队伍放满 "+cfg.enemyAge/20+" 秒的方块");
                     lines.add("§a补己方 §7· 横、纵、高度差合计 ≤ "+cfg.bedMargin+" 格");
                     lines.add("§7上下对称，仅补被敌人拆掉或炸毁的方块");
-                    lines.add("§7每 "+cfg.repairEvery/20+" 秒最多清 1 格、补 1 格，己方手拆不补");
+                    lines.add("§7每 "+cfg.removeEvery/20+" 秒清 1 格，每 "+cfg.repairEvery/20+" 秒补 1 格，己方手拆不补");
                     if(owned)lines.add("§f已清 "+t.removedBlocks+" 格 / 已补 "+t.repairedBlocks+" 格");
                 }
                 case RECALL -> {
@@ -203,6 +204,10 @@ final class Shop {
         if(Gear.charge(p,Material.DIAMOND,diamonds))return true;
         Ui.fail(p,"还差 "+(diamonds-Gear.count(p,Material.DIAMOND))+" 颗钻石");return false;
     }
+    void refreshTeam(Match game,Player p){
+        if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu menu&&menu.team&&menu.game==game)
+            draw(menu,p,game.member(p));
+    }
     private void build(Match g,Player p,Fighter f,Squad.Facility type){
         Squad t=f.team;
         if(t.facilities.contains(type)){Ui.fail(p,"本队已建造"+type.title);return;}
@@ -213,8 +218,7 @@ final class Shop {
         g.forPlayers(to->{
             if(g.member(to).team!=t)return;
             Ui.sound(to,Sound.ENTITY_PLAYER_LEVELUP,1.2f);g.panel(to);
-            if(to!=p&&to.getOpenInventory().getTopInventory().getHolder() instanceof Menu other&&other.team&&other.game==g)
-                draw(other,to,g.member(to));
+            if(to!=p)refreshTeam(g,to);
         });
     }
     void upgrade(Match g,Player p,Fighter f,int i){

@@ -21,9 +21,12 @@ final class SpiritGames {
             &&game.plugin.current.get(f.id)==game;
     }
     boolean canSingle(){return game.age<game.rules.events[5];}
-    boolean canTeam(Squad t){return !t.teamRevived&&canSingle();}
-    boolean withBed(){return game.age<game.rules.events[4];}
-    String unavailable(Squad t){return t.teamRevived?"§7全队复活机会已用":"§7全队复活已关闭";}
+    boolean canTeam(Squad t){return !t.teamRevived&&canSingle()&&!t.bed.standing();}
+    boolean withBed(){return game.bedsOpen();}
+    String unavailable(Squad t){
+        if(t.teamRevived)return "§7全队复活机会已用";
+        return canSingle()?"§e床仍在，破床后可兑换":"§7全队复活已关闭";
+    }
     private boolean available(Fighter f){
         return f.out&&!f.left&&(f.offline?f.lease>game.age:game.plugin.current.get(f.id)==game);
     }
@@ -36,7 +39,9 @@ final class SpiritGames {
     boolean hasChance(Squad t){
         if(t.eliminated)return false;
         if(game.remaining(t)>0)return true;
-        for(var f:game.roster.values())if(f.team==t&&available(f)&&(canSingle()&&!f.singleRevival||canTeam(t)))return true;
+        // A repaired bed can coexist with ghosts. A temporarily blocked team purchase
+        // is still a future chance if the last survivor leaves before the bed falls.
+        for(var f:game.roster.values())if(f.team==t&&available(f)&&canSingle()&&(!f.singleRevival||!t.teamRevived))return true;
         return false;
     }
     SpiritRoom room(Fighter f){return f==null?null:rooms.get(f.id);}
@@ -136,16 +141,16 @@ final class SpiritGames {
         if(duels.draw(p,f,view))return true;
         if(!playing(f)||game.phase!=Match.Phase.RUNNING)return false;
         var r=room(f);var t=f.team;
-        String activity=r.next>0?"§e下一题准备中":r.preview?"§e观察   "+MemoryRound.seconds(r.round.observeUntil-game.age)+" 秒":
-            "§b复原   "+MemoryRound.seconds(r.round.deadline-game.age)+" 秒  §f"+r.round.spent()+"/16";
-        view.draw(p,t.side.name+"   §f羊毛记忆赛",
-            t.waitingForRevival?"§e场上仅剩一队即结算":"§7队友在场   §a"+game.remaining(t)+" 人",
-            "§8─────────────",activity,"§d共享灵能    §f"+t.energy,
-            "§8─────────────","§f1～4 §7选色  §f右键 §7填色","§f左键 §7撤回  §b6 决斗  §f7 §7面板","§f8 §7旁观    §f9 §d亡灵交易所",
-            "§8─────────────","§d"+GEM+"   §a队伍箱 +1 绿宝石",canSingle()?"§d4   §f单人复活 §7每人一次":"§7已关闭单人复活",
-            canTeam(t)?(withBed()?"§d12 §c一心床 §f全队限一次":"§d12 §f全队复活 §7不复床"):unavailable(t),
-            !canSingle()?"§e仍可兑换绿宝石":f.singleRevival?"§7个人复活机会已用":"§a可选择自己复活",
-            Ui.EXIT_LINE);
+        String activity=r.next>0?"§e下一题准备中":r.preview?"§e观察 "+MemoryRound.seconds(r.round.observeUntil-game.age)+"s":
+            "§b复原 "+MemoryRound.seconds(r.round.deadline-game.age)+"s §f"+r.round.spent()+"/16";
+        String teamOffer=canTeam(t)?(withBed()?"§d12 §f复床和全队":"§d12 §f只复活全队"):
+            t.teamRevived?"§7全队机会已用":!canSingle()?"§7全队复活关闭":"§7破床后可复床";
+        view.round(p,false,t.side.name+" §f羊毛记忆赛",
+            t.waitingForRevival?"§e仅剩一队即结算":"§7队友在场 §a"+game.remaining(t)+" 人",
+            activity,"§d共享灵能 §f"+t.energy,Ui.RULE,
+            "§f1～4 §7选色","§f右键填色 §7左键撤回","§b6 决斗 §f7 面板","§f8 旁观 §d9 交易所",
+            "§d"+GEM+" §a绿宝石 ×1",canSingle()?"§d4 §f复活一人":"§7单人复活关闭",teamOffer,
+            !canSingle()?"§e仍可换绿宝石":f.singleRevival?"§7个人机会已用":"§a可复活自己");
         return true;
     }
     /** Keep each candidate in the same cell for the life of the open menu. A second
@@ -247,7 +252,7 @@ final class SpiritGames {
                 bed?"§c§l复活床":"§6§l复活全队 §7（不复床）",
                 "§f"+TEAM+" 点灵能  §7每队限一次",bed?"§7恢复一心床，并复活全队阵亡成员":"§7全场拆床后仅复活全队阵亡成员",
                 "§7不消耗或重置任何人的单人名额",
-                canTeam(t)?(bed?"§e点击兑换，复活的床不可维修":"§e点击兑换，回城台仍停用"):unavailable(t)));
+                canTeam(t)?(bed?(t.bed.repaired()?"§e点击兑换，维修机会已用":"§e可再用维修套件补到 2 心"):"§e点击兑换，回城台仍停用"):unavailable(t)));
             inv.setItem(GEM_BUTTON,Ui.icon(Material.EMERALD,"§a§l给予队友绿宝石",
                 "§f"+GEM+" 点灵能 / 颗","§7直接存入本队队伍箱，满页自动扩容","§e点击兑换 1 颗，可重复兑换"));
             return;
@@ -353,7 +358,7 @@ final class SpiritGames {
         team.waitingForRevival=false;
         game.revive(target);
         game.say(target.display()+" §a消耗 4 点队伍灵能重返战场！");
-        game.teamMessage(team,target.display()+" §7的单人复活机会已用。"+(canTeam(team)?"§a全队复活仍可用。":"§7全队复活已使用。"));
+        game.teamMessage(team,target.display()+" §7的单人复活机会已用。"+(canTeam(team)?"§a全队复活仍可用。":unavailable(team)));
         updateTeam(team);game.evaluate();
     }
     private void redeemBed(Player p,Squad team){
@@ -363,7 +368,7 @@ final class SpiritGames {
         }
         if(!enough(p,team,TEAM))return;
         boolean restore=withBed();
-        if(restore&&!game.restoreBed(team)){Ui.fail(p,"床位暂不可用，未扣灵能");return;}
+        if(restore&&!game.restoreBed(team,Match.Restoration.SPIRIT)){Ui.fail(p,"床位暂不可用，未扣灵能");return;}
         team.energy-=TEAM;team.waitingForRevival=false;team.teamRevived=true;
         for(Fighter f:List.copyOf(game.roster.values())){
             if(f.team!=team||!f.out||f.left)continue;
@@ -371,9 +376,15 @@ final class SpiritGames {
                 f.out=false;f.reborn=game.age;f.pick=f.axe=0;f.shears=false;f.pendingRevival=true;
             }else if(f.online()!=null&&game.plugin.current.get(f.id)==game)game.revive(f);
         }
-        if(restore)game.bases.openPad(team);
+        if(restore){
+            game.bases.openPad(team);
+            game.forPlayers(to->{if(game.member(to).team==team)game.plugin.shop.refreshTeam(game,to);});
+        }
         game.say(team.side.name+" §a消耗 12 点灵能，全队重返战场！"+(restore?" §c恢复一心床":" §7全场拆床后不复床。"));
         game.teamMessage(team,"§d已用全队复活机会。§f每个人原有的单人复活次数保持不变。");
+        if(restore&&team.bed.canRepair()){
+            game.teamMessage(team,"§b维修套件仍可用。§f现在交付可补到 2 心，等床再被摧毁后交付则重建 1 心。两种用法共用一次机会。");
+        }
         updateTeam(team);game.evaluate();
     }
 }

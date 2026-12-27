@@ -5,6 +5,22 @@ import org.junit.jupiter.api.Test;
 import org.bukkit.Location;
 
 final class EntranceTest {
+    @Test void compactBoardReservesTwoVisibleExitRows(){
+        String[] body=new String[13];
+        for(int i=0;i<body.length;i++)body[i]="row "+i;
+        var live=Ui.roundLines(false,body);
+        assertEquals(15,live.length);
+        assertEquals("row 12",live[12]);
+        assertEquals("/bw lobby",live[13].replaceAll("§.",""));
+        assertEquals("返回大厅即退赛",live[14].replaceAll("§.",""));
+        assertThrows(IllegalArgumentException.class,()->Ui.roundLines(false,new String[14]));
+    }
+    @Test void endingStillShowsHowToReturnWithoutCallingItForfeit(){
+        var rows=Ui.roundLines(true,"本局已结束");
+        assertEquals(3,rows.length);
+        assertEquals("/bw lobby",rows[1].replaceAll("§.",""));
+        assertEquals("返回大厅",rows[2].replaceAll("§.",""));
+    }
     @Test void theQueueAndAllFourTeamsLeaveTheHostSidebarFree(){
         var slots=java.util.EnumSet.of(Ui.Panel.sidebar(null));
         assertEquals(org.bukkit.scoreboard.DisplaySlot.SIDEBAR_TEAM_WHITE,Ui.Panel.sidebar(null));
