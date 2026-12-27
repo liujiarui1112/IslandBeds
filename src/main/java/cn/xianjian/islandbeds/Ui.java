@@ -28,8 +28,7 @@ final class Ui {
     }
     static final String EXIT_LINE="§e/bw lobby §f返回大厅 §c(退出本局)";
     static void afterLeave(Player p){
-        p.sendMessage(c("§a已原地退出。 ").append(link("返回入口","/bw return","传送到起床战争入口"))
-            .append(Component.space()).append(link("返回大厅","/bw lobby idle","传送到管理员设置的大厅点")));
+        p.sendMessage(c("§a已原地退出。 ").append(link("返回大厅","/bw lobby idle","传送到管理员设置的大厅点")));
     }
     static void bar(Player p,String s){p.sendActionBar(c(s));}
     static void title(Player p,String title,String sub,int stay) {
@@ -85,9 +84,29 @@ final class Ui {
         final Scoreboard board=Bukkit.getScoreboardManager().getNewScoreboard();
         final Objective side=board.registerNewObjective("ib",Criteria.DUMMY,c(BRAND));
         private final String[] last=new String[15];
-        private final Map<Side,Team> teams=new EnumMap<>(Side.class);
-        Panel() {
-            side.setDisplaySlot(DisplaySlot.SIDEBAR); side.numberFormat(NumberFormat.blank());
+        Panel(){side.numberFormat(NumberFormat.blank());}
+
+        // RaceClock rotates the ordinary SIDEBAR on every board. The vanilla HUD prefers the
+        // viewer's team slot. Use it only on our private board and leave the host slot alone.
+        static DisplaySlot sidebar(Side color){
+            if(color==null)return DisplaySlot.SIDEBAR_TEAM_WHITE;
+            return switch(color){
+                case R -> DisplaySlot.SIDEBAR_TEAM_RED;
+                case B -> DisplaySlot.SIDEBAR_TEAM_BLUE;
+                case G -> DisplaySlot.SIDEBAR_TEAM_GREEN;
+                case Y -> DisplaySlot.SIDEBAR_TEAM_YELLOW;
+            };
+        }
+        static Panel waiting(String viewer){
+            Panel panel=new Panel();
+            Team waiting=panel.board.registerNewTeam("ibQueue");
+            waiting.color(net.kyori.adventure.text.format.NamedTextColor.WHITE);
+            waiting.addEntry(viewer);
+            panel.side.setDisplaySlot(sidebar(null));
+            return panel;
+        }
+        void prepare(Fighter viewer,Collection<Fighter> roster){
+            var teams=new EnumMap<Side,Team>(Side.class);
             for(Side color:Side.values()) {
                 Team t=board.registerNewTeam("ib"+color.name());
                 t.color(color.color);t.prefix(c(color.tint+"["+color.shortName+"] "));
@@ -95,9 +114,9 @@ final class Ui {
                 t.setOption(Team.Option.COLLISION_RULE,Team.OptionStatus.NEVER);
                 teams.put(color,t);
             }
+            for(var other:roster)teams.get(other.team.side).addEntry(other.name);
+            side.setDisplaySlot(sidebar(viewer.team.side));
         }
-        void assign(Side side,String player){teams.get(side).addEntry(player);}
-        void clearTeams(){for(Team t:teams.values())for(String p:Set.copyOf(t.getEntries()))t.removeEntry(p);}
         void draw(Player p,String... lines) {
             if(p.getScoreboard()!=board)p.setScoreboard(board);
             for(int i=0;i<15;i++) {

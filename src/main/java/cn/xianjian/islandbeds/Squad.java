@@ -6,7 +6,7 @@ import java.util.*;
 final class Squad {
     enum Facility {
         ASSISTANT("assistant","资源助手",Material.CHEST,8),
-        BRIDGE("bridge","自动修桥",Material.RAIL,12),
+        BRIDGE("bridge","工程师助手",Material.RAIL,12),
         RECALL("recall","队友回城台",Material.NETHER_STAR,12);
         final String key,title;
         final Material icon;

@@ -101,9 +101,11 @@ final class Shop {
                     if(owned)lines.add("§f库存 "+Bases.stock(t,Material.IRON_INGOT)+" 铁 / "+Bases.stock(t,Material.GOLD_INGOT)+" 金");
                 }
                 case BRIDGE -> {
-                    lines.add("§7距床 "+cfg.minRadius+"～"+cfg.radius+" 格，每 "+cfg.repairEvery/20+" 秒同时处理");
-                    lines.add("§7清 1 格放满 "+cfg.enemyAge/20+" 秒的敌方建筑");
-                    lines.add("§7补 1 格敌人拆毁的己方建筑，自己拆不补");
+                    lines.add("§7从床头、床尾向四周各扩 §e"+cfg.bedMargin+" 格§7，含斜角");
+                    lines.add("§7按水平位置判断，床正上方也生效");
+                    lines.add("§7每 "+cfg.repairEvery/20+" 秒清 1 格放满 "+cfg.enemyAge/20+" 秒的敌方建筑");
+                    lines.add("§7同时补 1 格敌人拆掉或炸毁的己方建筑");
+                    lines.add("§7自己或队友主动拆除的不补");
                     if(owned)lines.add("§f已清 "+t.removedBlocks+" 格 / 已补 "+t.repairedBlocks+" 格");
                 }
                 case RECALL -> {

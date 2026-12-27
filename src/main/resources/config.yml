@@ -31,12 +31,12 @@ base:
     interval-seconds: 30
     percent: 60
   bridge:
-    # 每轮同时最多清理 1 格放满指定时长的敌方建筑，补回 1 格被敌人拆掉或炸毁的己方建筑。
-    # 同队手拆不修。距离按床尾方块中心到目标方块中心的水平距离计算，含两端。
+    # 工程师助手每轮最多清理 1 格放满指定时长的敌方建筑，同时补回 1 格被敌人拆掉或炸毁的己方建筑。
+    # 同队手拆不修。从床头和床尾的水平占地向四边各扩展 bed-margin 格，含斜角和整列可搭建高度。
+    # 默认覆盖 14×13 格，随床朝向旋转。旧版 min-radius 和 radius 不再生效。
     interval-seconds: 1
     enemy-age-seconds: 60
-    min-radius: 6
-    radius: 40
+    bed-margin: 6
   recall:
     channel-seconds: 3
     combat-seconds: 5
@@ -87,7 +87,7 @@ events:
   shrinking-border: 2100
   end: 2400
 
-# 战斗使用 26.2 原版攻击冷却。商店剑自带击退 I，免费木剑除外。击退棒为击退 X。
+# 战斗使用 26.2 原版攻击冷却。商店剑自带击退 I，免费木剑除外。击退棒为击退 V。
 # 仅调整烈焰弹的击退向量、方块破坏半径（原值 2.85 格）。不影响伤害、飞行速度和 TNT。
 fireball:
   knockback: 0.60

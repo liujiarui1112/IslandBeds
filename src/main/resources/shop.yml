@@ -56,5 +56,5 @@ upgrades:
 # 基地设施每队每局各买一次，单位为钻石。旧版价格文件缺少这部分时使用以下默认值。
 facilities:
   assistant: 8
-  bridge: 12
+  bridge: 12  # 工程师助手
   recall: 12

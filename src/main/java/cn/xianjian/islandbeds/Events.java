@@ -22,7 +22,7 @@ final class Events implements Listener {
     private Match game(Player p){
         Match g=plugin.match(p);return g!=null&&g.world==p.getWorld()?g:null;
     }
-    private boolean active(Player p){Match m=game(p);return m!=null&&m.canPlay(m.member(p));}
+    private boolean active(Player p){Match m=game(p);return m!=null&&p.getGameMode()==GameMode.SURVIVAL&&m.canPlay(m.member(p));}
     private boolean managed(World w){return Worlds.managed(w);}
     @EventHandler public void join(PlayerJoinEvent e){
         Player p=e.getPlayer();plugin.later(()->plugin.arrival(p));
@@ -57,7 +57,7 @@ final class Events implements Listener {
         if(Set.of("bw","bedwars","islandbeds").contains(command)||plugin.rules.allowed.contains(command))return;
         var custom=Bukkit.getPluginCommand(command);
         if(custom!=null&&custom.getPlugin().getName().equals("IslandVoice")&&custom.getName().equals("islandvoice"))return;
-        e.setCancelled(true);Ui.say(p,"§7请先使用 §e/bw leave §7返回原世界。");
+        e.setCancelled(true);Ui.say(p,"§7请先使用 §e/bw lobby §7退出本局并返回大厅。");
     }
     @EventHandler(ignoreCancelled=true,priority=EventPriority.HIGH)
     public void chat(AsyncChatEvent e) {
@@ -291,8 +291,10 @@ final class Events implements Listener {
         if(managed(e.getLocation().getWorld())&&e.getSpawnReason()!=CreatureSpawnEvent.SpawnReason.CUSTOM)e.setCancelled(true);
     }
 
+    // Do not accept a creative inventory packet between the mode change and the next tick.
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
     public void inventory(InventoryClickEvent e) {
+        if(e instanceof InventoryCreativeEvent&&managed(e.getWhoClicked().getWorld())){e.setCancelled(true);return;}
         if(e.getView().getTopInventory().getHolder() instanceof TeamVault.Index index){index.click(e);return;}
         if(e.getView().getTopInventory().getHolder() instanceof DuelInvites.Menu dm){
             dm.source.click(e,dm);return;

@@ -24,7 +24,29 @@ record Field(String id,String name,int waitingY,int limit,int voidY,int ceiling,
             return at(w).setDirection(new Vector(target.x-x,0,target.z-z));
         }
     }
-    record Base(Side color,Point foot,Point head,Point chest,Point ender,Point spawn,Point forge,Point items,Point upgrades) {
+    /** The same block-centre convention as Point, with half-cell offsets for even-width counters. */
+    record Stall(double x,double y,double z,int dx,int dz,double sign) {
+        Stall {
+            if(Math.max(Math.abs(dx),Math.abs(dz))!=1||!Double.isFinite(x+y+z+sign)||sign<0||sign>2)
+                throw new IllegalArgumentException("商店坐标或朝向无效");
+        }
+        Location at(World world){
+            return new Location(world,x+.5,y,z+.5).setDirection(new Vector(dx,0,dz));
+        }
+        Location label(World world){
+            double offset=sign/Math.hypot(dx,dz);
+            return new Location(world,x+.5+dx*offset,y+2.10,z+.5+dz*offset);
+        }
+        boolean protects(Location l){
+            if(Math.abs(y-l.getY())>=3.2)return false;
+            // Moving the trader behind the counter must not allow a block to seal the window.
+            double u=l.getX()-x-.5,v=l.getZ()-z-.5;
+            double t=Math.clamp((u*dx+v*dz)/(dx*dx+dz*dz),0.0,2.0/Math.hypot(dx,dz));
+            u-=t*dx;v-=t*dz;
+            return u*u+v*v<4;
+        }
+    }
+    record Base(Side color,Point foot,Point head,Point chest,Point ender,Point spawn,Point forge,Stall items,Stall upgrades) {
         boolean bed(Block b){return foot.same(b)||head.same(b);}
         boolean near(Location l){return spawn.distance2(l)<17*17 || foot.distance2(l)<11*11;}
         Location start(World w){return spawn.facing(w,foot);}
@@ -67,8 +89,7 @@ record Field(String id,String name,int waitingY,int limit,int voidY,int ceiling,
         boolean safeZone(Location l) {
             return (spawn.horizontal(l)<2.2 && Math.abs(spawn.y-l.getY())<3.2)
                 || (forge.horizontal(l)<2.6 && Math.abs(forge.y-l.getY())<4)
-                || (items.horizontal(l)<2 && Math.abs(items.y-l.getY())<3.2)
-                || (upgrades.horizontal(l)<2 && Math.abs(upgrades.y-l.getY())<3.2)
+                || items.protects(l) || upgrades.protects(l)
                 || chest.distance2(l)<1.8 || ender.distance2(l)<1.8;
         }
     }

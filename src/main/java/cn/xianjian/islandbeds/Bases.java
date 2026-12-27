@@ -67,7 +67,7 @@ final class Bases {
             }
             case BRIDGE->{
                 t.nextRepair=game.age+cfg.repairEvery;
-                game.teamMessage(t,"§f床外 "+cfg.minRadius+"～"+cfg.radius+" 格，每 "+cfg.repairEvery/20+" 秒清 1 格放满 "+cfg.enemyAge/20+" 秒的敌方建筑，补 1 格被敌人拆毁的己方建筑。");
+                game.teamMessage(t,"§f从床头和床尾向四周各延伸 "+cfg.bedMargin+" 格，含斜角和正上方。每 "+cfg.repairEvery/20+" 秒清 1 格放满 "+cfg.enemyAge/20+" 秒的敌方建筑，补 1 格被敌人拆掉或炸毁的己方建筑。");
             }
             case RECALL->{
                 openPad(t);

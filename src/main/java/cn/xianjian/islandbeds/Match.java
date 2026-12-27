@@ -48,7 +48,6 @@ final class Match {
     Fighter member(Player p){return p==null?null:roster.get(p.getUniqueId());}
     boolean canPlay(Fighter f){return phase==Phase.RUNNING && f!=null && f.alive();}
     boolean canJoin(){return phase==Phase.WAITING&&roster.size()<Rules.CAP;}
-    int countdownForGate(){return countdown;}
     void forPlayers(Consumer<Player> action){
         for(Fighter f:List.copyOf(roster.values())){
             Player p=f.online();if(p!=null&&plugin.current.get(f.id)==this)action.accept(p);
@@ -120,8 +119,38 @@ final class Match {
         if(phase!=Phase.WAITING||roster.size()<Rules.AUTO_MIN)return false;
         countdown=Math.min(countdown<0?60:countdown,60);return true;
     }
+    /** Use the match state, never the mode requested by the client. The queue belongs to the host world. */
+    static GameMode expectedMode(Phase phase,boolean out,boolean respawning) {
+        if(phase!=Phase.RUNNING&&phase!=Phase.FINISHED)return null;
+        if(respawning||out&&phase==Phase.FINISHED)return GameMode.SPECTATOR;
+        return out?GameMode.ADVENTURE:GameMode.SURVIVAL;
+    }
+    private void enforceModes(){
+        // Let the original change complete so a predicting client receives an actual mode correction.
+        forPlayers(p->{
+            if(!p.isOnline()||p.isDead()||p.getWorld()!=world||!plugin.sessions.in(p))return;
+            Fighter f=member(p);
+            var mode=expectedMode(phase,f.out,f.reborn>=0);
+            if(mode==null)return;
+            boolean changed=p.getGameMode()!=mode;
+            if(changed){
+                if(p.getGameMode()==GameMode.SPECTATOR&&p.getSpectatorTarget()!=null)p.setSpectatorTarget(null);
+                p.setGameMode(mode);
+                if(p.getGameMode()!=mode||plugin.match(p)!=this||p.getWorld()!=world)return;
+            }
+            if(mode==GameMode.SPECTATOR)return;
+            if(mode==GameMode.ADVENTURE&&spirits.observing(f)){
+                if(!p.getAllowFlight())p.setAllowFlight(true);
+                if(changed&&!p.isFlying())p.setFlying(true);
+            }else{
+                if(p.isFlying())p.setFlying(false);
+                if(p.getAllowFlight())p.setAllowFlight(false);
+            }
+        });
+    }
     void tick(){
         if(phase==Phase.CLOSED)return;
+        if(phase==Phase.RUNNING||phase==Phase.FINISHED)enforceModes();
         if(phase==Phase.FINISHED){if(--finishTicks<=0)close();return;}
         if(phase==Phase.WAITING) {
             if(roster.isEmpty()){if(++emptyTicks>=400 && ready)close();return;}
@@ -188,10 +217,11 @@ final class Match {
         if(phase!=Phase.WAITING || !ready)return;
         boolean changed=false;
         for(var f:List.copyOf(roster.values())){
-            Player p=f.online();f.endWait(p);
-            if(p==null||plugin.current.get(f.id)!=this||!plugin.sessions.capture(p)){
+            Player p=f.online();
+            if(p==null||plugin.current.get(f.id)!=this||!plugin.sessions.capture(p,f)){
+                f.endWait(p);
                 roster.remove(f.id);plugin.current.remove(f.id,this);changed=true;
-            }
+            }else f.releaseQueue();
         }
         // A last-tick failure to capture one person's inventory cannot lengthen an automatic
         // countdown. If there are still four or more eligible players, the round starts now.
@@ -221,15 +251,14 @@ final class Match {
                 t.footData=t.base.foot().block(world).getBlockData();
                 t.headData=t.base.head().block(world).getBlockData();
             }
-            vendor(t.base.items(),t,"items","§6§l物品商店");
-            vendor(t.base.upgrades(),t,"upgrades","§b§l团队升级");
+            vendor(t.base.items(),"items","§6§l物品商店");
+            vendor(t.base.upgrades(),"upgrades","§b§l团队升级");
         }
         resources=new Resources(this);
         for(var f:roster.values()){
             var p=f.online();
             if(p==null)continue;
-            var panel=plugin.sessions.panel(p);panel.clearTeams();
-            for(var other:roster.values())panel.assign(other.team.side,other.name);
+            plugin.sessions.panel(p).prepare(f,roster.values());
             spawn(p,f,true);
             Ui.say(p,"§e"+map.name()+" §8· §f守住己方床，破坏敌方床并淘汰敌队。");
             Ui.say(p,"§e场上只剩一队立即获胜。§f阵亡后等待灵能复活的玩家不算在场人数。");
@@ -244,10 +273,9 @@ final class Match {
         forPlayers(this::panel);
         plugin.getLogger().info("开局 "+map.name()+" · "+roster.size()+" 人 · "+teams.values().stream().map(this::remaining).toList());
     }
-    private void vendor(Field.Point where,Squad t,String kind,String label) {
-        var at=where.facing(world,t.base.spawn());
-        Ui.npc(at,kind);
-        Ui.label(at.clone().add(0,2.10,0),label+"\n§f右键购买");
+    private void vendor(Field.Stall stall,String kind,String label) {
+        Ui.npc(stall.at(world),kind);
+        Ui.label(stall.label(world),label+"\n§f右键购买");
     }
     private void spawn(Player p,Fighter f,boolean first) {
         f.beginLife(age);
@@ -591,14 +619,14 @@ final class Match {
             !f.out&&!f.team.bed.standing()&&!f.pendingRevival)return false;
         if(!plugin.sessions.capture(p))return false;
         plugin.reserved.remove(f.id,this);plugin.current.put(f.id,this);f.offline=false;
-        Ui.Panel panel=plugin.sessions.panel(p);panel.clearTeams();
-        for(var other:roster.values())panel.assign(other.team.side,other.name);
+        plugin.sessions.panel(p).prepare(f,roster.values());
         if(f.out)spirits.enter(p,f);
         else if(f.reborn<=age)spawn(p,f,false);
         else {
             Sessions.clean(p,GameMode.SPECTATOR);
             plugin.sessions.warp(p,f.team.base.start(world).add(0,2,0));
         }
+        panel(p);
         teamMessage(f.team,f.display()+" §a已重新连接。");return true;
     }
     void panel(Player p){

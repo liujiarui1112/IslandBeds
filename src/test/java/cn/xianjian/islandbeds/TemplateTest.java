@@ -41,6 +41,55 @@ final class TemplateTest {
         return blocks;
     }
     private Pos pos(Field.Point p){return new Pos(p.x(),(int)Math.floor(p.y()),p.z());}
+    @Test void allMerchantsStandInTheirWindowsWithAClearView() throws IOException {
+        Field[] maps;
+        try(var reader=new InputStreamReader(resource("arenas.json"),StandardCharsets.UTF_8)){
+            maps=new Gson().fromJson(reader,Field[].class);
+        }
+        int checked=0;
+        for(var m:maps){
+            var blocks=read(m.id());
+            for(var t:m.bases())for(var s:List.of(t.items(),t.upgrades())){
+                String key=m.id()+" "+t.color()+" "+s;
+                var at=s.at(null);var face=at.getDirection();
+                assertTrue(face.dot(t.spawn().at(null).subtract(at).toVector())>0,key);
+                assertTrue(s.protects(at),key);
+                assertTrue(s.protects(at.clone().add(face.clone().multiply(2.6))),key);
+                var sign=s.label(null);
+                assertTrue(sign.getY()>=at.getY()+2,key);
+                assertFalse(blocks.containsKey(new Pos(sign.getBlockX(),sign.getBlockY(),sign.getBlockZ())),key);
+                // Check both sides of a 0.60 wide, 1.95 tall adult including half-block surfaces.
+                for(double ox:new double[]{-.30,.30})for(double oz:new double[]{-.30,.30}){
+                    int x=(int)Math.floor(at.getX()+ox),z=(int)Math.floor(at.getZ()+oz);
+                    int floor=(int)Math.ceil(at.getY())-1;
+                    String ground=blocks.get(new Pos(x,floor,z));
+                    assertNotNull(ground,key);
+                    assertEquals(at.getY(),floor+(ground.contains("type=bottom")?.5:1),key);
+                    switch(m.id()){
+                        case "jurassic","invasion" -> assertEquals("sea_lantern",ground,key);
+                        case "ashore" -> assertTrue(Set.of("white_stained_glass","stone").contains(ground),key);
+                        case "eastwood" -> assertEquals("white_stained_glass",ground,key);
+                        case "build-site" -> assertTrue(ground.endsWith("_terracotta"),key);
+                        case "dreamgrove-v2" -> assertTrue(ground.startsWith("cobblestone_slab"),key);
+                        default -> fail(key);
+                    }
+                    for(int y=floor+1;y<at.getY()+1.95;y++)assertNull(blocks.get(new Pos(x,y,z)),key);
+                }
+                for(int i=0;i<=26;i++){
+                    var look=at.clone().add(face.clone().multiply(i/10.0)).add(0,1.55,0);
+                    assertNull(blocks.get(new Pos(look.getBlockX(),look.getBlockY(),look.getBlockZ())),key);
+                }
+                if("ashore".equals(m.id())||"build-site".equals(m.id())||"eastwood".equals(m.id())){
+                    var counter=at.clone().add(face);
+                    String front=blocks.get(new Pos(counter.getBlockX(),counter.getBlockY(),counter.getBlockZ()));
+                    assertNotNull(front,key);
+                    assertTrue(front.contains("_slab")||front.contains("_stairs"),key);
+                }
+                checked++;
+            }
+        }
+        assertEquals(48,checked);
+    }
     @Test void hostLobbyIsNotPackaged(){
         assertNull(getClass().getResource("/maps/lobby-v1.ibm"));
     }

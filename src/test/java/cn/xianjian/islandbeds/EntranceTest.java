@@ -5,6 +5,20 @@ import org.junit.jupiter.api.Test;
 import org.bukkit.Location;
 
 final class EntranceTest {
+    @Test void theQueueAndAllFourTeamsLeaveTheHostSidebarFree(){
+        var slots=java.util.EnumSet.of(Ui.Panel.sidebar(null));
+        assertEquals(org.bukkit.scoreboard.DisplaySlot.SIDEBAR_TEAM_WHITE,Ui.Panel.sidebar(null));
+        for(Side color:Side.values()){
+            var slot=Ui.Panel.sidebar(color);
+            assertEquals("SIDEBAR_TEAM_"+color.color.toString().toUpperCase(java.util.Locale.ROOT),slot.name());
+            assertTrue(slots.add(slot));
+        }
+        assertEquals(5,slots.size());
+        assertFalse(slots.contains(org.bukkit.scoreboard.DisplaySlot.SIDEBAR));
+    }
+    @Test void twoLineTitle(){
+        assertEquals("超级起床战争（测试中）\n欢迎体验",Entrance.TITLE.replaceAll("§.",""));
+    }
     @Test void directionsAndBlockCenters(){
         for(int turn=-5;turn<=5;turn++){
             assertEquals(-90f,Entrance.cardinal(360*turn-71));

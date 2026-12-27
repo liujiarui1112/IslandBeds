@@ -20,7 +20,7 @@ final class Entrance {
     private Mannequin npc;
     private TextDisplay label;
     private Location pinned;
-    private String sign="";
+    static final String TITLE="§6§l超级起床战争§e（测试中）\n§a欢迎体验";
     Entrance(IslandBeds plugin) throws Exception {
         this.plugin=plugin;
         file=plugin.getDataFolder().toPath().resolve("entrance.yml");
@@ -57,12 +57,6 @@ final class Entrance {
             at.getY()>=w.getMinHeight()&&at.getY()<w.getMaxHeight()-1&&w.getWorldBorder().isInside(at);
     }
     Location lobby(){return read("lobby");}
-    Location entry(){
-        Location target=read("return");
-        if(target==null)target=read("npc");
-        if(target!=null){target.setYaw(cardinal(target.getYaw()));target.setPitch(0);}
-        return target;
-    }
     World world(){
         var spot=read("npc");return spot==null?null:spot.getWorld();
     }
@@ -96,7 +90,7 @@ final class Entrance {
         return skins.stream().filter(s->!used.contains(s.texture)).findFirst().orElse(skins.getFirst());
     }
     void command(org.bukkit.command.CommandSender sender,String key,String action){
-        String label=switch(key){case "npc"->"入口 NPC";case "return"->"入口返回点";default->"大厅返回点";};
+        String label=key.equals("npc")?"入口 NPC":"大厅返回点";
         if(action.equals("show")){
             var p=read(key);
             Ui.say(sender,p==null?label+(cfg.contains(key)?" 所在世界未加载或坐标无效":" 尚未设置"):
@@ -149,18 +143,10 @@ final class Entrance {
                 h.setSilent(true);h.setCanPickupItems(false);h.setRemoveWhenFarAway(false);
                 h.setRotation(at.getYaw(),0);h.setBodyYaw(at.getYaw());
             });
-            label=Ui.label(at.clone().add(0,2.16,0),"");Ui.tag(label,"gate-title");
+            label=Ui.label(at.clone().add(0,2.16,0),TITLE);Ui.tag(label,"gate-title");
             var transform=label.getTransformation();transform.getScale().set(1.18f);
             label.setTransformation(transform);label.setBackgroundColor(Color.fromARGB(145,13,19,32));
-            sign="";
         }
-        Match q=plugin.queue();int n=q==null?0:q.roster.size();
-        String next=q==null?plugin.freeMap():q.map.id();
-        String map=next==null?"§7所有场地对局中":"§f"+plugin.worlds.maps.get(next).name()+"  §7·  §b"+n+"§f/16";
-        String state=next==null?"§e请稍候":q!=null&&q.countdownForGate()>0?
-            "§a右键加入   §e"+Rules.time(q.countdownForGate()):"§a右键加入   §f2～16 人";
-        String text="§6§l加入起床战争\n§c§l4§fv§9§l4§fv§a§l4§fv§e§l4\n"+map+"\n"+state;
-        if(!text.equals(sign)){label.text(Ui.c(text));sign=text;}
     }
     void look(){
         if(npc==null||!npc.isValid())return;

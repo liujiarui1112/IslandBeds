@@ -52,8 +52,7 @@ final class BaseTest {
             assertEquals(600,r.storeEvery);assertEquals(60,r.percent);assertEquals(20,r.repairEvery);
             assertEquals(1200,r.enemyAge);
             assertFalse(r.removable(400,1599));assertTrue(r.removable(400,1600));
-            assertFalse(r.withinBridgeRange(5.99));assertTrue(r.withinBridgeRange(6));
-            assertTrue(r.withinBridgeRange(40));assertFalse(r.withinBridgeRange(40.01));
+            assertEquals(6,r.bedMargin);
         }
         var shop=read("/shop.yml");
         assertEquals(8,shop.getInt("facilities.assistant"));
@@ -61,6 +60,46 @@ final class BaseTest {
         assertEquals(12,shop.getInt("facilities.recall"));
         var c=read("/config.yml");
         c.set("bed.repair-seconds",0);assertThrows(IllegalArgumentException.class,()->new BaseSettings(c));
+    }
+    @Test void engineerUsesBothBedCellsWithInclusiveDiagonalCornersOnEveryMap()throws Exception{
+        var r=new BaseSettings(read("/config.yml"));
+        Field[] maps;
+        try(var reader=new InputStreamReader(Objects.requireNonNull(getClass().getResourceAsStream("/maps/arenas.json")),StandardCharsets.UTF_8)){
+            maps=new com.google.gson.Gson().fromJson(reader,Field[].class);
+        }
+        int beds=0;
+        for(var map:maps)for(var base:map.bases()){
+            var a=base.foot();var b=base.head();
+            assertEquals(1,Math.abs(a.x()-b.x())+Math.abs(a.z()-b.z()));
+            int count=0;
+            for(int x=a.x()-9;x<=a.x()+9;x++)for(int z=a.z()-9;z<=a.z()+9;z++){
+                var d1=Math.max(Math.abs(x-a.x()),Math.abs(z-a.z()));
+                var d2=Math.max(Math.abs(x-b.x()),Math.abs(z-b.z()));
+                boolean in=r.inEngineerRange(base,x,z);
+                assertEquals(Math.min(d1,d2)<=6,in,map.id()+" "+base.color()+" "+x+","+z);
+                if(in)count++;
+            }
+            assertEquals(14*13,count);
+            beds++;
+        }
+        assertEquals(24,beds);
+    }
+    @Test void oldAnnulusCannotKeepABlindSpotOrOverrideNewMargin()throws Exception{
+        var c=new YamlConfiguration();
+        c.set("base.bridge.min-radius",6);
+        c.set("base.bridge.radius",40);
+        c.set("base.bridge.interval-seconds",2);
+        c.set("base.bridge.enemy-age-seconds",75);
+        var r=new BaseSettings(c);
+        assertEquals(6,r.bedMargin);
+        assertEquals(40,r.repairEvery);
+        assertEquals(1500,r.enemyAge);
+        assertEquals("工程师助手",Squad.Facility.BRIDGE.title);
+        assertEquals("bridge",Squad.Facility.BRIDGE.key);
+        c.set("base.bridge.bed-margin",3);
+        assertEquals(3,new BaseSettings(c).bedMargin);
+        c.set("base.bridge.bed-margin",-1);
+        assertThrows(IllegalArgumentException.class,()->new BaseSettings(c));
     }
     @Test void assistantMovesExistingItemsWithSeparateFractionalRemainders(){
         var random=new Random(42);

@@ -46,7 +46,7 @@ final class Catalog {
         add(Page.MELEE,"stone-sword","石剑",Material.STONE_SWORD,"击退 I，可叠加团队锋利");
         add(Page.MELEE,"iron-sword","铁剑",Material.IRON_SWORD,"击退 I，可叠加团队锋利");
         add(Page.MELEE,"diamond-sword","钻石剑",Material.DIAMOND_SWORD,"击退 I，可叠加团队锋利");
-        add(Page.MELEE,"stick","击退棒",Material.STICK,"击退 X · 把敌人推下桥");
+        add(Page.MELEE,"stick","击退棒",Material.STICK,"击退 V · 把敌人推下桥");
         add(Page.ARMOR,"chain-armor","锁链护甲",Material.CHAINMAIL_BOOTS,"护腿和靴子，本局重生保留");
         add(Page.ARMOR,"iron-armor","铁护甲",Material.IRON_BOOTS,"护腿和靴子，本局重生保留");
         add(Page.ARMOR,"diamond-armor","钻石护甲",Material.DIAMOND_BOOTS,"护腿和靴子，本局重生保留");
@@ -131,7 +131,7 @@ final class Catalog {
             if(!id.equals("bow"))s.addUnsafeEnchantment(Enchantment.POWER,1);
             if(id.equals("punch-bow"))s.addUnsafeEnchantment(Enchantment.PUNCH,1);
         } else if(id.equals("stick")) {
-            s=Ui.decorate(new ItemStack(g.type),"§b击退棒");s.addUnsafeEnchantment(Enchantment.KNOCKBACK,10);
+            s=Ui.decorate(new ItemStack(g.type),"§b击退棒");s.addUnsafeEnchantment(Enchantment.KNOCKBACK,5);
         } else if(g.page==Page.GEAR && !Set.of("pearl","apple","water","tnt","sponge").contains(id)){
             s=Ui.tag(Ui.decorate(new ItemStack(g.type),"§b"+g.label,"§7"+g.detail),id);
         } else {

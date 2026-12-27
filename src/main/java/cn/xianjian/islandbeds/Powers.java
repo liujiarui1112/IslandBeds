@@ -301,7 +301,7 @@ final class Powers {
     }
     int pending(Squad t){return (int)repairs.values().stream().filter(x->x.team==t).count();}
     private boolean inRange(Squad t,Block at){
-        return game.rules.base.withinBridgeRange(Math.hypot(at.getX()-t.base.foot().x(),at.getZ()-t.base.foot().z()));
+        return game.rules.base.inEngineerRange(t.base,at.getX(),at.getZ());
     }
     private Built forget(Block b){
         for(var set:targets.values())set.remove(b);

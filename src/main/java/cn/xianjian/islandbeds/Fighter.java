@@ -19,12 +19,16 @@ final class Fighter {
     org.bukkit.scoreboard.Scoreboard priorBoard;
     Ui.Panel queueBoard;
     void beginWait(Player p){
-        priorBoard=p.getScoreboard();queueBoard=new Ui.Panel();
+        priorBoard=p.getScoreboard();queueBoard=Ui.Panel.waiting(name);
+    }
+    org.bukkit.scoreboard.Scoreboard hostBoard(Player p){
+        return queueBoard!=null&&p.getScoreboard()==queueBoard.board&&priorBoard!=null?priorBoard:p.getScoreboard();
     }
     void endWait(Player p){
-        if(queueBoard!=null&&p!=null&&p.getScoreboard()==queueBoard.board&&priorBoard!=null)p.setScoreboard(priorBoard);
-        priorBoard=null;queueBoard=null;
+        if(p!=null&&queueBoard!=null&&p.getScoreboard()==queueBoard.board&&priorBoard!=null)p.setScoreboard(priorBoard);
+        releaseQueue();
     }
+    void releaseQueue(){priorBoard=null;queueBoard=null;}
     int reborn=-1,lease=-1,shieldUntil,milkUntil,ballUntil,eggUntil,guardUntil;
     boolean quickBridge;
     int lastToggle=-20;

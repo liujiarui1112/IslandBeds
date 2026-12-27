@@ -148,7 +148,7 @@ public final class IslandBeds extends JavaPlugin {
     }
     void showLobby(Player p) {
         if(!p.isOnline())return;
-        var dest=entrance.lobby();if(dest==null)dest=entrance.entry();
+        var dest=entrance.lobby();
         if(dest==null){sessions.restore(p);return;}
         if(!sendTo(p,dest)&&sessions.in(p))sessions.restore(p);
     }
@@ -163,20 +163,16 @@ public final class IslandBeds extends JavaPlugin {
         if(sendTo(p,dest))Ui.say(p,"§a已返回大厅。");
         else if(sessions.in(p))sessions.restore(p);
     }
-    void returnEntry(Player p){
-        if(match(p)!=null){Ui.say(p,"§7请先退出当前比赛或队列。");return;}
-        var dest=entrance.entry();
-        if(dest==null){Ui.say(p,"§e未设置可用的入口，请使用 /bw join 排队。");return;}
-        if(sendTo(p,dest))Ui.say(p,"§a已返回起床战争入口。");
-    }
     void leave(Player p) {
         var game=match(p);
         if(game!=null&&game.phase==Match.Phase.WAITING){
             game.leave(p,false);Ui.afterLeave(p);return;
         }
         if(!sessions.in(p)&&!sessions.pending(p)){Ui.say(p,"§7输入 §e/bw join §7参加起床战争。");return;}
+        if(entrance.lobby()!=null){returnLobby(p);return;}
+        // A missing or unloaded lobby must never trap a player in a temporary world.
         if(game!=null)game.leave(p,false);
-        if(sessions.restore(p))Ui.say(p,"§a已返回原世界，背包已恢复。");
+        if(sessions.restore(p))Ui.say(p,"§e大厅点不可用，已恢复开局前的位置和背包。");
     }
     void join(Player p) {
         if(!p.isOnline())return;
@@ -207,8 +203,8 @@ public final class IslandBeds extends JavaPlugin {
 
     private void help(CommandSender sender) {
         Ui.say(sender,"§6§l起床战争  §f4v4v4v4  §8· §7"+Rules.MIN+"～"+Rules.CAP+" 人，最多四队，每队最多 4 人");
-        sender.sendMessage(Ui.c("§e/bw §7回大厅    §e/bw join §7排队    §e/bw leave §7回原世界"));
-        sender.sendMessage(Ui.c("§e/bw return §7回入口   §e/bw lobby §7退出并回大厅   §e/bw rejoin §7重连   §e/bw stats §7查看战绩"));
+        sender.sendMessage(Ui.c("§e/bw join §7排队    §e/bw leave §7排队时原地退出，开局后回大厅"));
+        sender.sendMessage(Ui.c("§e/bw §7或 §e/bw lobby §7退出并回大厅   §e/bw rejoin §7重连   §e/bw stats §7查看战绩"));
         sender.sendMessage(Ui.c("§e/bw ready §7准备    §e/bw maps §7轮换地图    §e/bw rates §7产速   §e/bw status §7对局状态"));
         sender.sendMessage(Ui.c("§e/bw base §7设施与维修    §b回城星 §7手持右键回到出生点"));
         sender.sendMessage(Ui.c("§e/bw voice §7语音设置。本队不限距离，无床阵亡后还能与同局阵亡者互听。"));
@@ -240,13 +236,13 @@ public final class IslandBeds extends JavaPlugin {
             for(Match m:games)sender.sendMessage(Ui.c("§7"+m.map.name()+" §e"+m.status()+" §f"+m.roster.values().stream().filter(f->!f.left).count()+"/16"));
             return true;
         }
-        if(Set.of("setnpc","setlobby","setreturn","admin").contains(sub)){
+        if(Set.of("setnpc","setlobby","admin").contains(sub)){
             if(!sender.hasPermission(ADMIN)){Ui.say(sender,"§c没有比赛管理权限。");return true;}
             if(sub.equals("admin")){
-                if(args.length!=3||!Set.of("npc","lobby","returnpoint").contains(args[1])){
-                    Ui.say(sender,"§e/bw admin <npc|lobby|returnpoint> <set|show|remove>");return true;
+                if(args.length!=3||!Set.of("npc","lobby").contains(args[1])){
+                    Ui.say(sender,"§e/bw admin <npc|lobby> <set|show|remove>");return true;
                 }
-                entrance.command(sender,args[1].equals("returnpoint")?"return":args[1],args[2]);
+                entrance.command(sender,args[1],args[2]);
             }else entrance.command(sender,sub.substring(3),"set");
             return true;
         }
@@ -285,7 +281,6 @@ public final class IslandBeds extends JavaPlugin {
         }
         switch(sub) {
             case "lobby","hub" -> returnLobby(p);
-            case "return" -> returnEntry(p);
             case "unqueue" -> leave(p);
             case "join","play" -> join(p);
             case "leave","exit" -> leave(p);
@@ -323,10 +318,10 @@ public final class IslandBeds extends JavaPlugin {
     }
     @Override public List<String> onTabComplete(CommandSender sender,Command cmd,String alias,String[] args) {
         boolean admin=sender.hasPermission(ADMIN);
-        var ops=new ArrayList<>(List.of("lobby","join","leave","ready","return","voice","rejoin","maps","status","rates","stats","base","puzzle","soul","duel","help"));
-        if(admin)ops.addAll(List.of("setnpc","setlobby","setreturn","admin","next","start","stop"));
+        var ops=new ArrayList<>(List.of("lobby","join","leave","ready","voice","rejoin","maps","status","rates","stats","base","puzzle","soul","duel","help"));
+        if(admin)ops.addAll(List.of("setnpc","setlobby","admin","next","start","stop"));
         if(sender.hasPermission(ADMIN)&&args.length>1&&args[0].equals("admin")){
-            var options=args.length==2?List.of("npc","lobby","returnpoint"):args.length==3?List.of("set","show","remove"):List.<String>of();
+            var options=args.length==2?List.of("npc","lobby"):args.length==3?List.of("set","show","remove"):List.<String>of();
             return options.stream().filter(o->o.startsWith(args[args.length-1].toLowerCase(Locale.ROOT))).toList();
         }
         List<String> list=args.length==1?ops:args.length==2&&admin&&List.of("next","stop","start").contains(args[0])?rules.rotation:List.of();

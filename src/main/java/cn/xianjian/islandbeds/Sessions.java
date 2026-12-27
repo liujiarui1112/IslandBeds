@@ -57,7 +57,8 @@ final class Sessions {
             (float)c.getDouble(path+".yaw"),(float)c.getDouble(path+".pitch"));
     }
     static Location fallback(){return Bukkit.getWorlds().getFirst().getSpawnLocation();}
-    boolean capture(Player p) {
+    boolean capture(Player p){return capture(p,null);}
+    boolean capture(Player p,Fighter waiting) {
         if(in(p))return true;
         if(p.isDead()||p.isSleeping()||p.isInsideVehicle()||!p.getPassengers().isEmpty()){
             Ui.fail(p,"请先起身、下坐骑并离开载具");return false;
@@ -83,7 +84,9 @@ final class Sessions {
             c.set("collidable",p.isCollidable());c.set("noDamageMax",p.getMaximumNoDamageTicks());
             c.set("pearl",p.getCooldown(Material.ENDER_PEARL));
             Records.write(file(p),c.saveToString());
-            active.put(p.getUniqueId(),new Session(c,p.getScoreboard(),new Ui.Panel(),p.getWorldBorder()));
+            // Retain the pre-queue board for restoration without showing it between queue and play.
+            Scoreboard original=waiting==null?p.getScoreboard():waiting.hostBoard(p);
+            active.put(p.getUniqueId(),new Session(c,original,new Ui.Panel(),p.getWorldBorder()));
             return true;
         } catch(Exception e) {
             plugin.getLogger().log(Level.SEVERE,"未能保存进场前的玩家状态 "+p.getName(),e);
