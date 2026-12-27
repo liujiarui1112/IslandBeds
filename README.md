@@ -4,7 +4,7 @@
 
 四队起床战争，支持 2～16 人，每队最多 4 人。出生岛设有物品商店和团队村民。无床阵亡后可参加四色羊毛记忆赛或亡灵决斗。
 
-[下载 2.0.1 玩法说明（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.1/IslandBeds-2.0.1-Guide-zh-CN.docx) · [本版源码](https://github.com/liujiarui1112/IslandBeds/tree/v2.0.1) · [全部版本](https://github.com/liujiarui1112/IslandBeds/releases) · [更新记录](CHANGELOG.md)
+[下载 2.0.1 玩法说明（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.1/IslandBeds-2.0.1-Guide-zh-CN.docx) · [本版源码](https://github.com/liujiarui1112/IslandBeds/tree/v2.0.1) · [全部版本](https://github.com/liujiarui1112/IslandBeds/releases) · [更新记录](CHANGELOG.md) · [1.x 历史文档](docs/README.md)
 
 > 公开内容包括源码、配置、测试与本版 Word 玩法说明。地图、场地清单和成品 JAR 不公开。
 
