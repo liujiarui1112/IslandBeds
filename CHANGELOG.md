@@ -1,5 +1,11 @@
 # 更新记录
 
+## [v1.3.2](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.3.2)
+
+拆分工程师助手清理敌方建筑与修补己方建筑的范围判断。
+
+本版根据相邻版本的源码和原版 JAR 恢复。使用 JDK 25 重新编译后，全部生产类的字节与原版一致。注释、排版和测试文件可能与最初的开发目录不同。
+
 ## [v1.3.1](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.3.1)
 
 工程师助手改用床周边范围配置，支持通过 `base.bridge.bed-margin` 调整边界。

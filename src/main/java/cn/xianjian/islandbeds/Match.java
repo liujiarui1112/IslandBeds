@@ -325,9 +325,17 @@ final class Match {
             decideMatch(true);return;
         }
         if(i==4){
-            for(var t:teams.values())if(t.bed.standing())destroy(t,null);
+            // Resolve all beds first, then send one alarm per listener, even when four beds fall together.
+            var broken=EnumSet.noneOf(Side.class);
+            for(var t:teams.values())if(t.bed.standing()){
+                broken.add(t.side);
+                destroy(t,null);
+            }
             say("§c所有床都已消失。§f仍可花 4 点复活一人、12 点复活全队，均不复床。决胜阶段关闭复活。");
-            forPlayers(p->Ui.title(p,"§c全场拆床","§f最后存活的队伍获胜",50));
+            forPlayers(p->{
+                Ui.title(p,"§c全场拆床","§f最后存活的队伍获胜",50);
+                if(!broken.isEmpty())Ui.bedAlarm(p,broken.contains(member(p).team.side));
+            });
             evaluate();return;
         }
         if(i==5){
@@ -416,10 +424,10 @@ final class Match {
             if(result==BedState.Result.DAMAGED){
                 say(t.side.name+"§f的床被 "+breaker.display()+" §f拆掉 1 心   "+t.bed.display(age)+" §b保护中");
                 forPlayers(p->{
+                    Ui.bedHit(p);
                     if(member(p).team==t){
-                        Ui.title(p,"§c床受损  "+t.bed.hearts()+" / "+t.bed.max,"§b保护 "+rules.base.shield/20+" 秒 §8· §f仍可重生",40);
-                        Ui.sound(p,Sound.BLOCK_BELL_USE,1.1f);
-                    }else if(member(p)==breaker)Ui.sound(p,Sound.ENTITY_EXPERIENCE_ORB_PICKUP,1.1f);
+                        Ui.title(p,t.side.name+"§c的床受损  "+t.bed.hearts()+" / "+t.bed.max,"§b保护 "+rules.base.shield/20+" 秒 §8· §f仍可重生",40);
+                    }else Ui.bar(p,t.side.name+"§f的床受损   "+t.bed.display(age));
                 });
                 if(t.bed.canRepair())teamMessage(t,bases.instructions());
                 forPlayers(this::panel);
@@ -432,10 +440,10 @@ final class Match {
             breaker.beds++;
             say("§c✦ §f"+t.side.name+"§f的床被 "+breaker.display()+" §f摧毁！");
             forPlayers(p->{
-                if(member(p).team==t){
-                    Ui.title(p,"§c床已被摧毁","§f下次阵亡将进入岛后记忆赛",55);
-                    Ui.sound(p,Sound.ENTITY_WITHER_DEATH,.85f);
-                }else Ui.sound(p,Sound.ENTITY_ENDER_DRAGON_GROWL,1.6f);
+                boolean own=member(p).team==t;
+                Ui.bedAlarm(p,own);
+                if(own)Ui.title(p,t.side.name+"§c的床已被摧毁","§f下次阵亡将进入岛后记忆赛",55);
+                else Ui.bar(p,t.side.name+"§f的床已被摧毁  §8·  "+breaker.display());
             });
         }
         // A respawn earned before a break is honoured. A disconnected seat is released.

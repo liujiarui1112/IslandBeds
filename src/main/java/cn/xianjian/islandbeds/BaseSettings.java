@@ -4,7 +4,7 @@ import org.bukkit.configuration.file.FileConfiguration;
 
 final class BaseSettings {
     final int hearts,shield,repair,storeEvery,percent;
-    final int repairEvery,enemyAge,bedMargin,channel,combat,cooldown;
+    final int repairEvery,enemyAge,enemyMargin,bedMargin,channel,combat,cooldown;
     BaseSettings(FileConfiguration c){
         hearts=num(c,"bed.hearts",3,1,5);
         shield=20*num(c,"bed.shield-seconds",30,1,300);
@@ -13,7 +13,8 @@ final class BaseSettings {
         percent=num(c,"base.assistant.percent",60,1,100);
         repairEvery=20*num(c,"base.bridge.interval-seconds",1,1,180);
         enemyAge=20*num(c,"base.bridge.enemy-age-seconds",60,1,3600);
-        // Do not reuse the old annulus keys: a 1.3.0 config still contains radius: 40.
+        // Pre-1.3.1 annulus keys are obsolete. Keep the 1.3.1 margin only for allied repairs.
+        enemyMargin=num(c,"base.bridge.enemy-margin",40,0,100);
         bedMargin=num(c,"base.bridge.bed-margin",6,0,100);
         channel=20*num(c,"base.recall.channel-seconds",3,1,20);
         combat=20*num(c,"base.recall.combat-seconds",5,1,120);
@@ -33,12 +34,20 @@ final class BaseSettings {
             return value/100;
         }
     }
-    /** Expand both adjacent bed cells along X and Z, including corners and every build height. */
-    boolean inEngineerRange(Field.Base base,int x,int z){
+    /** Enemy cleanup spans all heights and includes the horizontal corners of the two-cell bed. */
+    boolean inEnemyRange(Field.Base base,int x,int z){
+        int margin=enemyMargin;
         var foot=base.foot();
         var head=base.head();
-        return x>=Math.min(foot.x(),head.x())-bedMargin && x<=Math.max(foot.x(),head.x())+bedMargin
-            && z>=Math.min(foot.z(),head.z())-bedMargin && z<=Math.max(foot.z(),head.z())+bedMargin;
+        return x>=Math.min(foot.x(),head.x())-margin && x<=Math.max(foot.x(),head.x())+margin
+            && z>=Math.min(foot.z(),head.z())-margin && z<=Math.max(foot.z(),head.z())+margin;
+    }
+    /** Allied repairs form two overlapping Manhattan balls about the original bed cells. */
+    boolean inRepairRange(Field.Base base,int x,int y,int z){
+        return steps(base.foot(),x,y,z)<=bedMargin || steps(base.head(),x,y,z)<=bedMargin;
+    }
+    private static int steps(Field.Point bed,int x,int y,int z){
+        return Math.abs(x-bed.x())+Math.abs(y-(int)Math.floor(bed.y()))+Math.abs(z-bed.z());
     }
     boolean removable(int placedAt,int now){return (long)now-placedAt>=enemyAge;}
 }

@@ -300,9 +300,6 @@ final class Powers {
         return game.canPlay(f)&&f.team!=g.owner.team&&!p.hasPotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY);
     }
     int pending(Squad t){return (int)repairs.values().stream().filter(x->x.team==t).count();}
-    private boolean inRange(Squad t,Block at){
-        return game.rules.base.inEngineerRange(t.base,at.getX(),at.getZ());
-    }
     private Built forget(Block b){
         for(var set:targets.values())set.remove(b);
         placed.remove(b);return owners.remove(b);
@@ -315,14 +312,15 @@ final class Powers {
         owners.put(b,new Built(builder,b.getBlockData(),game.age));
         // Track existing construction as well as blocks placed after the purchase.
         for(Squad t:game.teams.values()){
-            if(t!=builder&&!t.eliminated&&inRange(t,b))
+            if(t!=builder&&!t.eliminated&&game.rules.base.inEnemyRange(t.base,b.getX(),b.getZ()))
                 targets.computeIfAbsent(t,ignored->new LinkedHashSet<>()).add(b);
         }
     }
     private void destroyed(Block b,Fighter by){
         Built old=forget(b);
         if(old==null||by==null||old.team==by.team||old.team.eliminated)return;
-        if(old.team.facilities.contains(Squad.Facility.BRIDGE)&&inRange(old.team,b))repairs.put(b,old);
+        if(old.team.facilities.contains(Squad.Facility.BRIDGE)
+            &&game.rules.base.inRepairRange(old.team.base,b.getX(),b.getY(),b.getZ()))repairs.put(b,old);
     }
     private void removeOne(Squad t){
         var set=targets.get(t);if(set==null)return;

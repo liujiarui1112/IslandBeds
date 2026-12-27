@@ -31,11 +31,13 @@ base:
     interval-seconds: 30
     percent: 60
   bridge:
-    # 工程师助手每轮最多清理 1 格放满指定时长的敌方建筑，同时补回 1 格被敌人拆掉或炸毁的己方建筑。
-    # 同队手拆不修。从床头和床尾的水平占地向四边各扩展 bed-margin 格，含斜角和整列可搭建高度。
-    # 默认覆盖 14×13 格，随床朝向旋转。旧版 min-radius 和 radius 不再生效。
+    # 工程师助手每轮可清 1 格敌方建筑，同时补 1 格己方建筑。均以较近的床头或床尾为准。
+    # enemy-margin 只控制敌方清理。水平 X、Z 各不超过 40 格，含斜角，不限高度。
+    # bed-margin 只控制己方修补。X、Y、Z 三个坐标差的绝对值之和不超过 6 格，床上床下对称。
+    # 仅补回被敌人拆掉或炸毁的己方建筑，同队手拆和系统清理不补。旧 min-radius 和 radius 不再生效。
     interval-seconds: 1
     enemy-age-seconds: 60
+    enemy-margin: 40
     bed-margin: 6
   recall:
     channel-seconds: 3

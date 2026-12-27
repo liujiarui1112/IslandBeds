@@ -35,6 +35,13 @@ final class Ui {
         p.showTitle(Title.title(c(title),c(sub),Title.Times.times(Duration.ofMillis(150),Duration.ofMillis(stay*50L),Duration.ofMillis(280))));
     }
     static void sound(Player p,Sound effect,float pitch){p.playSound(p.getLocation(),effect,.65f,pitch);}
+    // One private, listener-bound effect per participant. The bed itself can be far beyond earshot.
+    static void bedHit(Player p){
+        p.playSound(p,Sound.BLOCK_ANVIL_LAND,SoundCategory.MASTER,.75f,1.15f);
+    }
+    static void bedAlarm(Player p,boolean ownBed){
+        p.playSound(p,ownBed?Sound.ENTITY_WITHER_DEATH:Sound.ENTITY_ENDER_DRAGON_GROWL,SoundCategory.MASTER,1f,1f);
+    }
     static void fail(Player p,String s){bar(p,"§c"+s);sound(p,Sound.ENTITY_VILLAGER_NO,1.25f);}
     static void ok(Player p,String s){bar(p,"§a"+s);sound(p,Sound.ENTITY_EXPERIENCE_ORB_PICKUP,1.35f);}
     static ItemStack icon(Material m,String name,String... lore) {return decorate(new ItemStack(m),name,lore);}
