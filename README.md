@@ -1,10 +1,10 @@
 # 云岛起床战争 · IslandBeds
 
-**2.0.0** · Minecraft Java 26.2 · Paper · Java 25
+**2.0.1** · Minecraft Java 26.2 · Paper · Java 25
 
 四队起床战争，支持 2～16 人，每队最多 4 人。出生岛设有物品商店和团队村民。无床阵亡后可参加四色羊毛记忆赛或亡灵决斗。
 
-[下载 2.0.0 玩法说明（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.0/IslandBeds-2.0.0-Guide-zh-CN.docx) · [本版源码](https://github.com/liujiarui1112/IslandBeds/tree/v2.0.0) · [全部版本](https://github.com/liujiarui1112/IslandBeds/releases) · [更新记录](CHANGELOG.md)
+[下载 2.0.1 玩法说明（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.1/IslandBeds-2.0.1-Guide-zh-CN.docx) · [本版源码](https://github.com/liujiarui1112/IslandBeds/tree/v2.0.1) · [全部版本](https://github.com/liujiarui1112/IslandBeds/releases) · [更新记录](CHANGELOG.md)
 
 > 公开内容包括源码、配置、测试与本版 Word 玩法说明。地图、场地清单和成品 JAR 不公开。
 
@@ -16,11 +16,15 @@
 
 ## 本版内容
 
-- 自动分队先均衡人数、分散高分玩家，再缩小队伍均分差。新人按本场老玩家的中位数估分。
-- 物品商店加入回城卷轴、城防炮台和秒人斧。「趣味道具」单独一页，集中出售救命绳、疯狂骑猪、快递鹦鹉、羊毛伪装和分身术。
-- 团队村民提供团队增益和七种基地任务。每队每轮一人接取，可取消交接。赛后公布七项荣誉，同分并列。
-- 每队开局获赠一个搭桥蛋。工程师助手以床头、床尾为圆心，在水平半径 45 格内每秒清理一格放满 60 秒的敌方方块，每 3 秒修补一格，优先补近处。
-- 中岛清理按桥头羊毛颜色每色最多留三条路，先留长桥，再留短桥。宽桥保留一格宽，混色补段可通行。
+- 普通击杀和最终击杀分别统计阵亡者随身的铁锭、金锭、钻石和绿宝石。每种矿物先合计，再分别将 40% 给击杀者、20% 存入阵亡方队伍箱。两份各自四舍五入，余量消失。
+- 每种矿物只有 1 个时全给击杀者。自动存入的矿物不计入「后勤部长」。
+- 击杀者也已阵亡时，本局返场后补发一次。没有归属击杀者的死亡沿用原来的掉落规则。
+
+| 阵亡者携带的金锭 | 击杀者获得 | 阵亡方队伍箱 | 消失 |
+| ---: | ---: | ---: | ---: |
+| 1 | 1 | 0 | 0 |
+| 3 | 1 | 1 | 1 |
+| 10 | 4 | 2 | 4 |
 
 ## 场地接口
 
@@ -35,6 +39,12 @@
 
 ## 编译与测试
 
-使用 JDK 25、Maven 3.9 和 Paper 26.2 API。在仓库根目录执行 `mvn -B compile`。 运行依赖地图的测试或打包前，请补齐自有场地资源。
+使用 JDK 25、Maven 3.9 和 Paper 26.2 API。在仓库根目录执行 `mvn -B compile`。以下命令可在没有地图的环境中测试击杀分配、分队、评分、荣誉和商店升级。
+
+```sh
+mvn -B "-Dtest=KillLootTest,TeamBalancerTest,RatingTest,HonoursTest,ShopUpgradeTest" test
+```
+
+完整测试会从 `maps/arenas.json` 读取基地位置，并校验地形模板。运行完整测试或打包前，请补齐自有场地资源。
 
 [仙建 Minecraft 项目目录](https://github.com/liujiarui1112/XAUAT-mod)

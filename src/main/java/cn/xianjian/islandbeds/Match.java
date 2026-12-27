@@ -297,6 +297,7 @@ final class Match {
         if(battleBorder!=null)p.setWorldBorder(battleBorder);
         bases.restoreFor(p,f);
         Gear.kit(p,f);bases.issueStar(p,f);p.setCompassTarget(f.team.base.foot().at(world));
+        f.loot.deliver(p);
         if(first)Ui.title(p,f.team.side.name,"§f守床 · 收集资源 · 淘汰敌队",40);
         else Ui.title(p,"§a已重生","§f短暂保护，攻击后解除",20);
         Ui.sound(p,first?Sound.BLOCK_BEACON_ACTIVATE:Sound.ENTITY_PLAYER_LEVELUP,1.35f);
@@ -524,18 +525,14 @@ final class Match {
         if((f==null||f==dead)&&dead.attacker!=null&&age-dead.lastHit<=200)f=roster.get(dead.attacker);
         return f==null||f.team==dead.team||f.left?null:f;
     }
-    private void loot(Fighter dead,Player victim,Fighter killer,boolean last){
+    private void uncreditedDrops(Fighter dead,Player victim,boolean last){
         if(victim==null)return;
-        Player to=killer!=null&&killer.alive()?killer.online():null;
         TeamVault vault=dead.team.vault;
         for(Material m:Gear.MONEY){
             int n=Gear.count(victim,m);
-            if(n==0)continue;
-            if(to!=null)to.sendMessage(Ui.c("§a+ "+n+" "+Gear.unit(m)));
             while(n>0){
                 var s=new ItemStack(m,Math.min(n,64));n-=s.getAmount();
-                if(to!=null)Gear.give(to,s);
-                else if(last)vault.deposit(s);
+                if(last)vault.deposit(s);
                 else if(victim.getLocation().getY()>=map.voidY())Gear.drop(victim.getLocation(),s);
             }
         }
@@ -548,6 +545,7 @@ final class Match {
         fun.death(f);
         if(p!=null)tasks.giveBack(p,"阵亡");
         f.resetActions();
+        if(killer!=null&&p!=null)killer.loot.collect(p,f.team.vault);
         if(p!=null){p.closeInventory();if(f.hidden)Gear.reveal(this,f);}
         f.deaths++;f.out=last;f.reborn=last?-1:age+rules.respawn;
         f.downgrade();
@@ -560,7 +558,11 @@ final class Match {
             if(killer.online()!=null)Ui.sound(killer.online(),Sound.ENTITY_PLAYER_LEVELUP,1.7f);
         }
         say(f.display()+" §7"+(killer!=null?"被 "+killer.display()+" §7击败":cause)+(last?"  §b§l最终击杀":""));
-        loot(f,p,killer,last);
+        if(killer==null)uncreditedDrops(f,p,last);
+        else if(killer.alive()){
+            Player recipient=killer.online();
+            if(recipient!=null)killer.loot.deliver(recipient);
+        }
         if(p!=null){
             powers.ownerDied(f);
             Location here=p.getLocation();

@@ -1,5 +1,11 @@
 # 更新记录
 
+## [v2.0.1](https://github.com/liujiarui1112/IslandBeds/releases/tag/v2.0.1) · [玩法说明（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.1/IslandBeds-2.0.1-Guide-zh-CN.docx)
+
+- 普通击杀和最终击杀分别统计阵亡者随身的铁锭、金锭、钻石和绿宝石。每种矿物先合计，再分别将 40% 给击杀者、20% 存入阵亡方队伍箱。两份各自四舍五入，余量消失。
+- 每种矿物只有 1 个时全给击杀者。自动存入的矿物不计入「后勤部长」。
+- 击杀者也已阵亡时，本局返场后补发一次。没有归属击杀者的死亡沿用原来的掉落规则。
+
 ## [v2.0.0](https://github.com/liujiarui1112/IslandBeds/releases/tag/v2.0.0) · [玩法说明（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.0/IslandBeds-2.0.0-Guide-zh-CN.docx)
 
 - 自动分队先均衡人数、分散高分玩家，再缩小队伍均分差。新人按本场老玩家的中位数估分。

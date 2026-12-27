@@ -12,6 +12,7 @@ final class Fighter {
     Squad team;
     int kills,finals,beds,deaths,partialBedPoints;
     final Honours honours=new Honours();
+    final KillLoot loot=new KillLoot();
     boolean lastHitAtAttackersBase;
     void earnEnergy(){team.energy++;honours.energy++;}
     int totalKills(){return kills+finals;}
