@@ -1,0 +1,57 @@
+# 云岛起床战争 · Paper 26.2
+# 修改后完整重启服务端。仅有 4v4v4v4，4 人起开，16 人满，每队不超过 4 人。
+# 混合服推荐 false，玩家输入 /bw 进入。专用服可改成 true，让玩家登录后直接进入 Lobby v1。
+lobby-on-join: false
+
+# 每轮按顺序使用下一张空闲地图。允许同时开多场，同一张图同时只开一场。
+rotation: [jurassic, ashore, invasion, dreamgrove-v2, eastwood, build-site]
+countdown-seconds: 25
+full-countdown-seconds: 5
+respawn-seconds: 5
+reconnect-seconds: 60
+victory-seconds: 10
+
+# 仅对本局内玩家主手放置的羊毛生效。左键切换，死亡后保留选择，新一局恢复默认。
+# 每次只消耗首块，延伸段免费。手动拆除时，包括延伸段在内，每格返还 1 块原色羊毛到背包。
+quick-bridge:
+  default-enabled: false
+  # 数字表示首块以外延伸的长度，5 表示 1 + 5 共 6 格。改成 4 则共 5 格。范围 1 至 16。
+  extra-blocks: 5
+
+# 倍率只影响资源生成。以游戏刻累计进度，不提前取整。正常 TPS 下每秒为 20 刻。
+resources:
+  # 基地铁金、公共钻石均为 1.5 倍。绿宝石（中岛和升级后基地）按 1 倍基准。
+  multiplier: 1.5
+  emerald-multiplier: 1.0
+  # 以下是应用倍率之前的基准值。等级 I、II、III 分别对应数组的三个数字。
+  iron-ticks: 10
+  gold-ticks: 100
+  diamond-seconds: [30, 24, 12]
+  emerald-seconds: [56, 40, 28]
+  forge-emerald-seconds: [60, 30]
+  # 本岛熔炉在未升级、铁、金、绿宝石、熔火等级的铁金产量系数。
+  forge-factors: [1.0, 1.5, 2.0, 2.0, 3.0]
+  # 每一处资源点的地面存量上限，捡起后可继续生成。
+  limits:
+    iron: 48
+    gold: 16
+    diamond: 8
+    emerald: 4
+    forge-emerald: 2
+  # 同队在基地矿点附近可同时获得新资源。
+  split-team-forge: true
+
+# 从开局起计时，单位为秒。事件顺序必须严格递增，不受资源倍率影响。
+events:
+  diamond-ii: 360
+  emerald-ii: 720
+  diamond-iii: 1080
+  emerald-iii: 1440
+  beds-gone: 1800
+  shrinking-border: 2100
+  end: 2400
+
+# 高频近战只在游戏内生效。离开后移除插件的独立属性修饰符。
+fast-combat: true
+# 除游戏指令外放行的命令名。请勿加入能改变背包、传送或创建物品的命令。
+allow-commands: [msg, tell, w, r, reply, help]

@@ -1,0 +1,96 @@
+package cn.xianjian.islandbeds;
+
+import com.google.gson.Gson;
+import org.junit.jupiter.api.Test;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Checks the actual embedded block data without starting a server. */
+final class TemplateTest {
+    private record Pos(int x,int y,int z){
+        Pos above(int n){return new Pos(x,y+n,z);}
+    }
+    private InputStream resource(String name){
+        return Objects.requireNonNull(getClass().getResourceAsStream("/maps/"+name),name);
+    }
+    private Map<Pos,String> read(String name)throws IOException{
+        var blocks=new HashMap<Pos,String>();
+        try(var in=new DataInputStream(new BufferedInputStream(resource(name+".ibm")))){
+            assertEquals(0x49424d31,in.readInt());
+            String[] palette=new String[in.readUnsignedShort()];
+            for(int i=0;i<palette.length;i++){
+                palette[i]=in.readUTF();
+                for(String banned:List.of("command_block","nether_portal","end_portal[","end_gateway","structure_block"))
+                    assertFalse(palette[i].contains(banned),palette[i]);
+            }
+            int chunks=in.readUnsignedShort();
+            Set<String> seen=new HashSet<>();
+            for(int i=0;i<chunks;i++){
+                int x=in.readByte()*16,z=in.readByte()*16,n=in.readInt();
+                assertTrue(seen.add(x+"/"+z));
+                for(int j=0;j<n;j++){
+                    int v=in.readInt();
+                    var p=new Pos(x+((v>>>16)&15),v>>>24,z+((v>>>20)&15));
+                    assertNull(blocks.put(p,palette[v&65535]));
+                }
+            }
+            assertEquals(-1,in.read());
+        }
+        return blocks;
+    }
+    private Pos pos(Field.Point p){return new Pos(p.x(),(int)Math.floor(p.y()),p.z());}
+    @Test void lobbyLandingAndGate() throws Exception{
+        var blocks=read("lobby-v1");
+        assertTrue(blocks.size()>300000);
+        assertEquals("sea_lantern",blocks.get(new Pos(-9,66,0)));
+        for(int x=-26;x<=-23;x++)for(int z=-2;z<=2;z++){
+            assertNotNull(blocks.get(new Pos(x,69,z)));
+            assertNull(blocks.get(new Pos(x,70,z)));
+            assertNull(blocks.get(new Pos(x,71,z)));
+        }
+        for(int i=67;i<=71;i++)assertNull(blocks.get(new Pos(-9,i,0)));
+    }
+    @Test void everyTeamAndResourceMatchesTerrain() throws Exception{
+        Field[] maps;
+        try(var reader=new InputStreamReader(resource("arenas.json"),StandardCharsets.UTF_8)){
+            maps=new Gson().fromJson(reader,Field[].class);
+        }
+        assertEquals(Rules.MAPS,Arrays.stream(maps).map(Field::id).toList());
+        for(var m:maps){
+            var blocks=read(m.id());
+            assertTrue(blocks.size()>30000,m.id());
+            assertEquals(4,m.bases().size());
+            assertEquals(4,m.bases().stream().map(Field.Base::color).distinct().count());
+            assertTrue(m.ceiling()<m.waitingY()-3);
+            for(var t:m.bases()){
+                String key=t.color().material.toLowerCase(Locale.ROOT)+"_bed";
+                var foot=blocks.get(pos(t.foot()));var head=blocks.get(pos(t.head()));
+                assertTrue(foot.startsWith(key+"[")&&foot.contains("part=foot"),m.id()+" "+foot);
+                assertTrue(head.startsWith(key+"[")&&head.contains("part=head"),m.id()+" "+head);
+                assertEquals(1,Math.abs(t.head().x()-t.foot().x())+Math.abs(t.head().z()-t.foot().z()));
+                assertTrue(blocks.get(pos(t.chest())).startsWith("chest["));
+                assertTrue(blocks.get(pos(t.ender())).startsWith("ender_chest["));
+                for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+                    if(dx*dz!=0)continue;
+                    var p=new Pos(t.spawn().x()+dx,(int)t.spawn().y(),t.spawn().z()+dz);
+                    assertNotNull(blocks.get(p.above(-1)));
+                    assertTrue(blocks.getOrDefault(p,"_carpet").contains("_carpet"));
+                    assertNull(blocks.get(p.above(1)));
+                    assertNull(blocks.get(p.above(2)));
+                }
+            }
+            assertEquals(4,m.diamonds().size());assertEquals(2,m.emeralds().size());
+            for(var p:m.diamonds())assertEquals("diamond_block",blocks.get(pos(p)));
+            for(var p:m.emeralds())assertEquals("emerald_block",blocks.get(pos(p)));
+            Set<Pos> wait=new HashSet<>();
+            for(int i=0;i<16;i++){
+                double a=2*Math.PI*i/16;
+                Pos p=new Pos((int)Math.floor(.5+Math.sin(a)*3.35),m.waitingY(),(int)Math.floor(.5+Math.cos(a)*3.35));
+                assertTrue(wait.add(p));
+                assertNotNull(blocks.get(p.above(-1)));assertNull(blocks.get(p));assertNull(blocks.get(p.above(1)));
+            }
+        }
+    }
+}
