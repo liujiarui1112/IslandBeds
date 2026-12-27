@@ -39,9 +39,10 @@ final class Match {
                 plugin.getLogger().log(Level.SEVERE,"地图加载失败 "+map.name(),error);abort();return;
             }
             for(var base:map.bases())for(int i=0;i<4;i++)SpiritRoom.build(this,base,i);
+            spirits.duels.arena.build();
             ready=true;
             forPlayers(p->{Ui.bar(p,"");panel(p);});
-            plugin.getLogger().info("地图就绪 "+map.name()+" · 4 个基地、6 个公共资源点、16 个记忆赛场地");
+            plugin.getLogger().info("地图就绪 "+map.name()+" · 4 个基地、6 个公共资源点、16 个记忆赛场地、1 个共享决斗圆环");
         }));
     }
     Fighter member(Player p){return p==null?null:roster.get(p.getUniqueId());}
@@ -234,9 +235,9 @@ final class Match {
             Ui.say(p,"§e场上只剩一队立即获胜。§f阵亡后等待灵能复活的玩家不算在场人数。");
             Ui.say(p,"§c"+"♥".repeat(rules.base.hearts)+" §f每次拆床扣 1 心，保护 "+rules.base.shield/20+" 秒。§b/bw base §7查看维修和基地经营。");
             if(Bukkit.getPluginManager().isPluginEnabled("IslandVoice"))
-                Ui.say(p,"§b云岛语音自动锁定本队。§7安装客户端后按 §eV §7或输入 §e/bw voice §7设置。");
+                Ui.say(p,"§b云岛语音自动加入本队，无床阵亡后还能与同局阵亡者互听。§7安装客户端后按 §eV §7或输入 §e/bw voice §7设置。");
             Ui.say(p,"§7身后领取铁金，右键商人购物。聊天默认发给队友，前缀 §f! §7发全场。");
-            Ui.say(p,"§7各岛普通箱通向己方队伍箱，紫色潜影盒通向私人仓库。无床阵亡可玩记忆赛。");
+            Ui.say(p,"§7各岛普通箱通向己方队伍箱，紫色潜影盒通向私人仓库。无床阵亡可玩记忆赛和决斗。");
             Ui.say(p,"§7手持羊毛 §e左键切换快速搭路§7。开启后右键沿所点的面铺至多 §f"+(rules.bridgeExtra+1)+" §7格，只扣 1 块。");
         }
         plugin.worlds.removeCage(world,map);
@@ -625,7 +626,7 @@ final class Match {
         }
         String soon=phase==Phase.FINISHED?"§e返回大厅  "+Rules.time(finishTicks):
             "§f"+Rules.STAGES[Math.min(stage,6)]+"  §e"+Rules.time(rules.events[Math.min(stage,6)]-age);
-        String bridge=spirits.observing(f)?"§f7 §7记忆赛  §f9 §d亡灵交易所":canPlay(f)&&Gear.wool(p.getInventory().getItemInMainHand().getType())?f.bridgeState():" ";
+        String bridge=spirits.observing(f)?(f.team.eliminated?"§b6 亡灵决斗 §7· 仅娱乐":"§b6 决斗 §f7 §7记忆赛 §f9 §d交易所"):canPlay(f)&&Gear.wool(p.getInventory().getItemInMainHand().getType())?f.bridgeState():" ";
         String souls=!f.team.bed.standing()||f.team.energy>0?"§d队伍灵能 §f"+f.team.energy:" ";
         view.draw(p,"§7"+map.name()+"   §f"+Rules.time(age),souls,soon,"§8─────────────",
             line[0],line[1],line[2],line[3],"§8─────────────",

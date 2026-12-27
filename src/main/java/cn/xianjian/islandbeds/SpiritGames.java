@@ -14,7 +14,8 @@ final class SpiritGames {
     final Match game;
     final Map<UUID,SpiritRoom> rooms=new HashMap<>();
     private final Map<UUID,Boolean> watching=new HashMap<>();
-    SpiritGames(Match g){game=g;}
+    final GhostDuels duels;
+    SpiritGames(Match g){game=g;duels=new GhostDuels(this);}
     boolean allowed(Fighter f){
         return game.phase==Match.Phase.RUNNING&&f!=null&&f.out&&!f.left&&!f.offline&&f.team!=null&&!f.team.eliminated
             &&game.plugin.current.get(f.id)==game;
@@ -54,6 +55,7 @@ final class SpiritGames {
         }
     }
     void enter(Player p,Fighter f){
+        if(duels.busy(f)){Ui.fail(p,"请先结束本次决斗");return;}
         if(!allowed(f)){Ui.fail(p,"无床阵亡后才能参加记忆赛");return;}
         stopObserving(p,f);
         var room=rooms.computeIfAbsent(f.id,id->new SpiritRoom(game,f));
@@ -61,28 +63,39 @@ final class SpiritGames {
         game.panel(p);
     }
     void leave(Player p,Fighter f){
+        duels.leave(f);pause(p,f);
+    }
+    void pause(Player p,Fighter f){
         stopObserving(p,f);
         var r=room(f);if(r!=null)r.leave(p);
-        if(p!=null&&p.getOpenInventory().getTopInventory().getHolder() instanceof Menu)p.closeInventory();
+        if(p!=null){
+            var holder=p.getOpenInventory().getTopInventory().getHolder();
+            if(holder instanceof Menu||holder instanceof DuelInvites.Menu)p.closeInventory();
+        }
     }
     void observe(Player p,Fighter f,boolean ended){
-        leave(p,f);
-        // Vanilla spectator mode consumes number keys. Use hidden flight for an eligible
-        // observer so that the exchange and the return book work with an unmodified client.
-        Sessions.clean(p,ended?GameMode.SPECTATOR:GameMode.ADVENTURE);
-        if(!ended){
-            watching.put(f.id,p.isVisibleByDefault());
-            p.setVisibleByDefault(false);p.setInvisible(true);p.setInvulnerable(true);
-            p.setAllowFlight(true);p.setFlying(true);
-            var inv=p.getInventory();
+        if(duels.busy(f))return;
+        pause(p,f);
+        // Vanilla spectator mode consumes the number keys. Hidden flight keeps slot 6
+        // usable even when a team has no remaining chance of revival.
+        Sessions.clean(p,GameMode.ADVENTURE);
+        watching.put(f.id,p.isVisibleByDefault());
+        p.setVisibleByDefault(false);p.setInvisible(true);p.setInvulnerable(true);
+        p.setAllowFlight(true);p.setFlying(true);
+        var inv=p.getInventory();
+        inv.setItem(5,DuelInvites.item());
+        if(ended)inv.setHeldItemSlot(5);
+        else{
             inv.setItem(6,Ui.tag(Ui.icon(Material.WRITABLE_BOOK,"§e返回记忆赛","§7右键返回场地，重新出题"),"back-puzzle"));
             inv.setItem(8,exchangeItem());inv.setHeldItemSlot(8);
         }
         game.plugin.sessions.warp(p,f.team.base.start(game.world).add(0,3,0));
-        if(!ended)Ui.say(p,"§7旁观中。右键第 7 格返回记忆赛，第 9 格打开§d亡灵交易所§7。");
+        if(ended)Ui.say(p,"§7本队已淘汰。右键第 6 格仍可参加亡灵决斗，只娱乐、不计分。");
+        else Ui.say(p,"§7旁观中。第 6 格决斗，第 7 格返回记忆赛，第 9 格打开§d亡灵交易所§7。");
         game.panel(p);
     }
     void clear(){
+        duels.clear();
         for(UUID id:List.copyOf(watching.keySet())){
             var f=game.roster.get(id);stopObserving(f.online(),f);
         }
@@ -91,6 +104,7 @@ final class SpiritGames {
     }
     void tick(){
         if(game.phase!=Match.Phase.RUNNING)return;
+        duels.tick();
         for(var r:rooms.values()){
             var f=r.f;
             if(!allowed(f))continue;
@@ -104,7 +118,7 @@ final class SpiritGames {
         if(game.remaining(t)>0){t.waitingForRevival=false;return true;}
         if(!t.waitingForRevival){
             t.waitingForRevival=true;
-            game.say(t.side.name+" §e全员阵亡，正在挑战记忆赛争取返场。");
+            game.say(t.side.name+" §e全员阵亡，可通过记忆赛和圆环决斗争取返场。");
             game.teamMessage(t,"§d共享灵能 §f· 场上仅剩一队时立即结算。"+(singles(t)>0?"4 点复活一人。":"")+
                 (canTeam(t)?(withBed()?"12 点恢复一心床和全队，每队限一次。":"12 点复活全队，不恢复床。"):""));
         }
@@ -119,6 +133,7 @@ final class SpiritGames {
         }
     }
     boolean draw(Player p,Fighter f,Ui.Panel view){
+        if(duels.draw(p,f,view))return true;
         if(!playing(f)||game.phase!=Match.Phase.RUNNING)return false;
         var r=room(f);var t=f.team;
         String activity=r.next>0?"§e下一题准备中":r.preview?"§e观察   "+MemoryRound.seconds(r.round.observeUntil-game.age)+" 秒":
@@ -126,7 +141,7 @@ final class SpiritGames {
         view.draw(p,t.side.name+"   §f羊毛记忆赛",
             t.waitingForRevival?"§e场上仅剩一队即结算":"§7队友在场   §a"+game.remaining(t)+" 人",
             "§8─────────────",activity,"§d共享灵能    §f"+t.energy,
-            "§8─────────────","§f1～4 §7选色  §f右键 §7填色","§f左键 §7撤回  §f7 §7拼图面板","§f8 §7旁观    §f9 §d亡灵交易所",
+            "§8─────────────","§f1～4 §7选色  §f右键 §7填色","§f左键 §7撤回  §b6 决斗  §f7 §7面板","§f8 §7旁观    §f9 §d亡灵交易所",
             "§8─────────────","§d"+GEM+"   §a队伍箱 +1 绿宝石",canSingle()?"§d4   §f单人复活 §7每人一次":"§7已关闭单人复活",
             canTeam(t)?(withBed()?"§d12 §c一心床 §f全队限一次":"§d12 §f全队复活 §7不复床"):unavailable(t),
             !canSingle()?"§e仍可兑换绿宝石":f.singleRevival?"§7个人复活机会已用":"§a可选择自己复活",
@@ -169,6 +184,7 @@ final class SpiritGames {
         show(p,f,puzzle?Page.PUZZLE:Page.EXCHANGE);
     }
     private void show(Player p,Fighter f,Page page){
+        if(duels.busy(f)){Ui.fail(p,"请先结束本次决斗");return;}
         if(!allowed(f)){Ui.fail(p,"请在无床阵亡后、队伍淘汰前使用");return;}
         if(page==Page.PUZZLE&&!playing(f))enter(p,f);
         var m=new Menu(this,f,page);
@@ -220,7 +236,7 @@ final class SpiritGames {
             inv.setItem(i,filler);inv.setItem(last+i,filler);
         }
         var tally=Ui.icon(Material.NETHER_STAR,"§d共享灵能   §f"+t.energy+" 点",
-            "§7每答对一题，全队获得 1 点灵能","§e场上只剩一队时立即结算");
+            "§7每答对一题或赢一场决斗，全队 +1 灵能","§e场上只剩一队时立即结算");
         tally.setAmount(Math.clamp(t.energy,1,64));inv.setItem(4,tally);
         if(menu.page==Page.EXCHANGE){
             inv.setItem(ROSTER_BUTTON,Ui.icon(Material.PLAYER_HEAD,"§b§l复活队伍成员",
@@ -256,8 +272,13 @@ final class SpiritGames {
         }
     }
     boolean rightClick(Player p,Fighter f){
-        if(!allowed(f))return false;
         var id=Ui.kind(p.getInventory().getItemInMainHand());
+        if(id.equals("duel")&&duels.free(f)){duels.invites.later(p,f);return true;}
+        if(duels.busy(f)){
+            if(id.equals("end-duel"))duels.withdraw(f);
+            return true;
+        }
+        if(!allowed(f))return false;
         if(id.equals("spirits")){laterOpen(p,f,false);return true;}
         if(id.equals("back-puzzle")&&observing(f)){
             game.plugin.later(()->{if(allowed(f)&&observing(f))enter(p,f);});return true;
@@ -270,10 +291,9 @@ final class SpiritGames {
         return false;
     }
     void interact(PlayerInteractEvent event,Player p,Fighter f){
-        if(!allowed(f))return;
         boolean right=event.getAction().isRightClick();
         if(right&&rightClick(p,f))return;
-        if(!playing(f))return;
+        if(!allowed(f)||!playing(f))return;
         var r=room(f);
         int selected=p.getInventory().getHeldItemSlot();
         int pos=r.index(event.getClickedBlock());

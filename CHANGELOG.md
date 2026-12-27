@@ -1,5 +1,9 @@
 # 更新记录
 
+## [v1.3.0](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.3.0)
+
+扩展无床阵亡后的玩法，提供亡灵决斗与语音状态联动。
+
 ## [v1.2.0](https://github.com/liujiarui1112/IslandBeds/releases/tag/v1.2.0)
 
 将比赛逻辑与大厅分离，允许在已有大厅设置入口和返回点，语音可独立安装。

@@ -86,6 +86,7 @@ final class Events implements Listener {
     @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e){
         Player p=e.getPlayer();if(!managed(p.getWorld())||e instanceof PlayerTeleportEvent)return;
         Match m=game(p);var dest=e.getTo();
+        if(m!=null&&m.spirits.duels.move(e,m.member(p)))return;
         if(m!=null&&m.spirits.playing(m.member(p))){
             if(e.hasChangedPosition()){
                 var perch=m.spirits.room(m.member(p)).perch.clone();
@@ -134,6 +135,8 @@ final class Events implements Listener {
     @EventHandler public void ghostAttack(io.papermc.paper.event.player.PrePlayerAttackEntityEvent e){
         if(plugin.entrance.owns(e.getAttacked())){e.setCancelled(true);return;}
         Player p=e.getPlayer();if(!managed(p.getWorld()))return;
+        Match g=game(p);
+        if(g!=null&&e.getAttacked() instanceof Player opponent&&g.spirits.duels.canHit(p,opponent))return;
         if(!active(p)||e.getAttacked() instanceof Player other&&!active(other))e.setCancelled(true);
     }
     @EventHandler public void observerFlight(PlayerToggleFlightEvent e){
@@ -291,6 +294,9 @@ final class Events implements Listener {
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
     public void inventory(InventoryClickEvent e) {
         if(e.getView().getTopInventory().getHolder() instanceof TeamVault.Index index){index.click(e);return;}
+        if(e.getView().getTopInventory().getHolder() instanceof DuelInvites.Menu dm){
+            dm.source.click(e,dm);return;
+        }
         if(e.getView().getTopInventory().getHolder() instanceof SpiritGames.Menu sm){
             sm.source.click(e,sm);return;
         }
@@ -320,6 +326,8 @@ final class Events implements Listener {
     @EventHandler(ignoreCancelled=true)public void open(InventoryOpenEvent e){
         if(!(e.getPlayer() instanceof Player p)||!managed(p.getWorld()))return;
         Inventory i=e.getInventory();Match g=game(p);
+        if(g!=null&&i.getHolder() instanceof DuelInvites.Menu dm&&dm.source==g.spirits.duels.invites&&
+            dm.owner.equals(p.getUniqueId())&&g.spirits.duels.free(g.member(p)))return;
         if(g!=null&&i.getHolder() instanceof SpiritGames.Menu sm&&sm.source==g.spirits&&
             sm.owner.equals(p.getUniqueId())&&g.spirits.allowed(g.member(p)))return;
         if(!active(p)){e.setCancelled(true);return;}
@@ -382,6 +390,13 @@ final class Events implements Listener {
             return;
         }
         Fighter f=g.member(p);
+        if(g.spirits.duels.busy(f)){
+            // Only a direct swing of the assigned stick gets the vanilla hit/knockback path.
+            if(attacker instanceof Player source&&e.getCause()==EntityDamageEvent.DamageCause.ENTITY_ATTACK&&
+                g.spirits.duels.canHit(source,p))e.setDamage(0.0);
+            else e.setCancelled(true);
+            return;
+        }
         if(!g.canPlay(f)||f.protectedNow(g.age)&&e.getCause()!=EntityDamageEvent.DamageCause.VOID){
             e.setCancelled(true);return;
         }
@@ -408,7 +423,7 @@ final class Events implements Listener {
     @EventHandler public void projectile(ProjectileHitEvent e){
         var pr=e.getEntity();if(!managed(pr.getWorld()))return;
         Match g=plugin.world(pr.getWorld());if(g==null){e.setCancelled(true);pr.remove();return;}
-        if(e.getHitEntity() instanceof Player to&&g.spirits.observing(g.member(to))){e.setCancelled(true);return;}
+        if(e.getHitEntity() instanceof Player to&&(g.spirits.observing(g.member(to))||g.spirits.duels.busy(g.member(to)))){e.setCancelled(true);return;}
         if(Set.of("fireball","bridge","silverfish").contains(Ui.kind(pr))) {
             e.setCancelled(true);g.powers.impact(pr,pr.getLocation());
         }else if(pr instanceof Arrow&&e.getHitEntity() instanceof Player p) {

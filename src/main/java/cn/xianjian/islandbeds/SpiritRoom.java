@@ -89,12 +89,13 @@ final class SpiritRoom {
         present=true;next=game.age+14;preview=false;
         var inv=p.getInventory();
         inv.setItem(4,Ui.tag(Ui.icon(Material.SHEARS,"§f撤回一格","§7对准格子右键，退回原色羊毛"),"erase"));
+        inv.setItem(5,DuelInvites.item());
         inv.setItem(6,Ui.tag(Ui.icon(Material.WRITABLE_BOOK,"§e打开拼图面板","§7也可以在面板里点击同一道题"),"board"));
         inv.setItem(7,Ui.tag(Ui.icon(Material.ENDER_EYE,"§b切换旁观","§7输入 /bw puzzle 返回，重新出题"),"observe"));
         inv.setItem(8,SpiritGames.exchangeItem());
         p.clearTitle();
         Ui.say(p,"§d阵亡记忆赛 §f看图 5 秒，再用 20 秒复原。每答对一题全队 +1 灵能。");
-        Ui.say(p,"§7用 1～4 选色，右键填格，左键撤回。第 7 格打开面板，第 9 格打开亡灵交易所。");
+        Ui.say(p,"§7用 1～4 选色，右键填格，左键撤回。第 6 格亡灵决斗，第 7 格面板，第 9 格亡灵交易所。");
         Ui.bar(p,"§d准备看图 §f· 4×4 四色羊毛");
     }
     void leave(Player p){

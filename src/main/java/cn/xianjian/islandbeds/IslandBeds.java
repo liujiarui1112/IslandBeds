@@ -95,6 +95,14 @@ public final class IslandBeds extends JavaPlugin {
             return null;
         return game.world.getUID()+"/"+member.team.side.name();
     }
+    /** Same team identity, with /D only for a final death in a running game.
+     * Short respawn timers and the post-game results screen remain team-only. */
+    public String voicePresence(UUID playerId){
+        String side=voiceTeam(playerId);
+        if(side==null||side.isEmpty())return side;
+        Match game=current.get(playerId);
+        return game.phase==Match.Phase.RUNNING&&game.roster.get(playerId).out?side+"/D":side;
+    }
     private void voicePanel(Player p){
         PluginCommand action=Bukkit.getPluginCommand("islandvoice:islandvoice");
         if(action!=null&&action.getPlugin().isEnabled()&&action.getPlugin().getName().equals("IslandVoice")){
@@ -203,8 +211,9 @@ public final class IslandBeds extends JavaPlugin {
         sender.sendMessage(Ui.c("§e/bw return §7回入口   §e/bw lobby §7退出并回大厅   §e/bw rejoin §7重连   §e/bw stats §7查看战绩"));
         sender.sendMessage(Ui.c("§e/bw ready §7准备    §e/bw maps §7轮换地图    §e/bw rates §7产速   §e/bw status §7对局状态"));
         sender.sendMessage(Ui.c("§e/bw base §7设施与维修    §b回城星 §7手持右键回到出生点"));
-        sender.sendMessage(Ui.c("§e/bw voice §7独立语音设置。分队后自动锁定本队，距离不限。"));
+        sender.sendMessage(Ui.c("§e/bw voice §7语音设置。本队不限距离，无床阵亡后还能与同局阵亡者互听。"));
         sender.sendMessage(Ui.c("§e/bw puzzle §7返回阵亡记忆赛   §e/bw soul §7亡灵交易所"));
+        sender.sendMessage(Ui.c("§e/bw duel §7亡灵决斗    §e/bw duel leave §7仅退出决斗"));
         if(sender.hasPermission(ADMIN))sender.sendMessage(Ui.c("§6管理  §e/bw setnpc §7入口    §e/bw setlobby §7大厅点    §e/bw next <地图> §7指定下一张   §e/bw start §7缩短倒计时   §e/bw stop <地图> §7终止"));
     }
     private static String interval(int ticks,long speed){return Shop.compact((double)ticks*Rules.UNIT/(20*speed));}
@@ -287,6 +296,11 @@ public final class IslandBeds extends JavaPlugin {
                 if(m==null||m.phase!=Match.Phase.WAITING)Ui.say(p,"§7请先用 /bw join 进入等候区。");
                 else m.toggleReady(p);
             }
+            case "duel" -> {
+                Match g=match(p);
+                if(g==null)Ui.say(p,"§7无床阵亡后才能参加圆环决斗。");
+                else g.spirits.duels.invites.command(p,args);
+            }
             case "puzzle","soul" -> {
                 Match g=match(p);
                 if(g==null||!g.spirits.allowed(g.member(p))){Ui.say(p,"§7请在无床阵亡后、队伍淘汰前使用。");return true;}
@@ -309,7 +323,7 @@ public final class IslandBeds extends JavaPlugin {
     }
     @Override public List<String> onTabComplete(CommandSender sender,Command cmd,String alias,String[] args) {
         boolean admin=sender.hasPermission(ADMIN);
-        var ops=new ArrayList<>(List.of("lobby","join","leave","ready","return","voice","rejoin","maps","status","rates","stats","base","puzzle","soul","help"));
+        var ops=new ArrayList<>(List.of("lobby","join","leave","ready","return","voice","rejoin","maps","status","rates","stats","base","puzzle","soul","duel","help"));
         if(admin)ops.addAll(List.of("setnpc","setlobby","setreturn","admin","next","start","stop"));
         if(sender.hasPermission(ADMIN)&&args.length>1&&args[0].equals("admin")){
             var options=args.length==2?List.of("npc","lobby","returnpoint"):args.length==3?List.of("set","show","remove"):List.<String>of();
