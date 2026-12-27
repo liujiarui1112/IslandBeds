@@ -11,6 +11,32 @@ respawn-seconds: 5
 reconnect-seconds: 60
 victory-seconds: 10
 
+# 敌方每成功拆一次扣一颗心。免伤只保护床，不保护玩家。
+# 剩余心数大于零且未满时，可去任意外岛钻石点持续潜行，再把维修件带回己方出生处。
+# 唯一一次机会在交付成功时消耗。修复不会延长保护或复活已消失的床。
+bed:
+  hearts: 3
+  shield-seconds: 30
+  repair-seconds: 20
+
+# 团队升级中的三项设施，价格在 shop.yml。资源助手只搬运基地当前无人捡取的铁、金、钻石和绿宝石。
+# 各类小数余量独立累计。队伍箱每页 54 格，满后自动增加页数，不设自动收集上限。
+base:
+  assistant:
+    interval-seconds: 30
+    percent: 60
+  bridge:
+    # 每轮同时最多清理 1 格放满指定时长的敌方建筑，补回 1 格被敌人拆掉或炸毁的己方建筑。
+    # 同队手拆不修。距离按床尾方块中心到目标方块中心的水平距离计算，含两端。
+    interval-seconds: 1
+    enemy-age-seconds: 60
+    min-radius: 6
+    radius: 40
+  recall:
+    channel-seconds: 3
+    combat-seconds: 5
+    cooldown-seconds: 60
+
 # 仅对本局内玩家主手放置的羊毛生效。左键切换，死亡后保留选择，新一局恢复默认。
 # 每次只消耗首块，延伸段免费。手动拆除时，包括延伸段在内，每格返还 1 块原色羊毛到背包。
 quick-bridge:
@@ -29,6 +55,8 @@ resources:
   diamond-seconds: [30, 24, 12]
   emerald-seconds: [56, 40, 28]
   forge-emerald-seconds: [60, 30]
+  # 熔炉 II、III、IV 的实际产钻间隔（秒），不再叠加公共矿倍率。每颗基地钻石仅能拾取一次。
+  forge-diamond-seconds: [60, 45, 30]
   # 本岛熔炉在未升级、铁、金、绿宝石、熔火等级的铁金产量系数。
   forge-factors: [1.0, 1.5, 2.0, 2.0, 3.0]
   # 每一处资源点的地面存量上限，捡起后可继续生成。
@@ -38,7 +66,8 @@ resources:
     diamond: 8
     emerald: 4
     forge-emerald: 2
-  # 同队在基地矿点附近可同时获得新资源。
+    forge-diamond: 4
+  # 仅基地自然产出的铁、金共享。内圈 1 格触发拾取，同队外圈 2 格内各拿同量。钻石和绿宝石不复制。
   split-team-forge: true
 
 # 从开局起计时，单位为秒。事件顺序必须严格递增，不受资源倍率影响。
@@ -47,11 +76,16 @@ events:
   emerald-ii: 720
   diamond-iii: 1080
   emerald-iii: 1440
+  # 自动拆床后，12 灵能只复活全队，不再复床。4 灵能仍可复活一人。
   beds-gone: 1800
+  # 决胜阶段开始时关闭所有复活，全员阵亡的队伍立即淘汰。
   shrinking-border: 2100
   end: 2400
 
-# 高频近战只在游戏内生效。离开后移除插件的独立属性修饰符。
-fast-combat: true
+# 战斗使用 26.2 原版攻击冷却。商店剑自带击退 I，免费木剑除外。击退棒为击退 X。
+# 仅调整烈焰弹的击退向量、方块破坏半径（原值 2.85 格）。不影响伤害、飞行速度和 TNT。
+fireball:
+  knockback: 0.60
+  break-radius: 0.60
 # 除游戏指令外放行的命令名。请勿加入能改变背包、传送或创建物品的命令。
 allow-commands: [msg, tell, w, r, reply, help]

@@ -64,14 +64,28 @@ final class TemplateTest {
             assertEquals(4,m.bases().size());
             assertEquals(4,m.bases().stream().map(Field.Base::color).distinct().count());
             assertTrue(m.ceiling()<m.waitingY()-3);
+            var reserved=new HashSet<Pos>();
             for(var t:m.bases()){
+                for(int slot=0;slot<4;slot++){
+                    var origin=t.puzzle(slot,m.limit());
+                    int dx=origin.x()-t.spawn().x(),dz=origin.z()-t.spawn().z();
+                    assertTrue(dx*(t.spawn().x()-t.foot().x())+dz*(t.spawn().z()-t.foot().z())>0);
+                    for(int x=-4;x<4;x++)for(int z=-4;z<=4;z++){
+                        var column=new Pos(origin.x()+x,0,origin.z()+z);
+                        assertTrue(reserved.add(column),m.id()+" overlap "+column);
+                        int dist=Math.max(Math.abs(column.x),Math.abs(column.z));
+                        assertTrue(dist>m.limit()+2&&dist<m.limit()+128,m.id()+" "+dist);
+                        for(int y=-1;y<=5;y++)
+                            assertFalse(blocks.containsKey(column.above((int)origin.y()+y)));
+                    }
+                }
                 String key=t.color().material.toLowerCase(Locale.ROOT)+"_bed";
                 var foot=blocks.get(pos(t.foot()));var head=blocks.get(pos(t.head()));
                 assertTrue(foot.startsWith(key+"[")&&foot.contains("part=foot"),m.id()+" "+foot);
                 assertTrue(head.startsWith(key+"[")&&head.contains("part=head"),m.id()+" "+head);
                 assertEquals(1,Math.abs(t.head().x()-t.foot().x())+Math.abs(t.head().z()-t.foot().z()));
                 assertTrue(blocks.get(pos(t.chest())).startsWith("chest["));
-                assertTrue(blocks.get(pos(t.ender())).startsWith("ender_chest["));
+                assertTrue(blocks.get(pos(t.ender())).startsWith("purple_shulker_box["));
                 for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
                     if(dx*dz!=0)continue;
                     var p=new Pos(t.spawn().x()+dx,(int)t.spawn().y(),t.spawn().z()+dz);

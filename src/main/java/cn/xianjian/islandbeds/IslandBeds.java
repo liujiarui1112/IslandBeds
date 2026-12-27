@@ -135,7 +135,7 @@ public final class IslandBeds extends JavaPlugin {
     }
     void showLobby(Player p) {
         if(!p.isOnline()||!sessions.in(p))return;
-        Sessions.clean(p,GameMode.ADVENTURE,false);
+        Sessions.clean(p,GameMode.ADVENTURE);
         if(!sessions.warp(p,Worlds.arrival(worlds.lobby,p))){
             Ui.say(p,"§c无法前往大厅。");sessions.restore(p);return;
         }
@@ -197,6 +197,8 @@ public final class IslandBeds extends JavaPlugin {
         sender.sendMessage(Ui.c("§e/bw §7进大厅    §e/bw join §7排队    §e/bw leave §7回原世界"));
         sender.sendMessage(Ui.c("§e/bw lobby §7回大厅   §e/bw rejoin §7重连   §e/bw stats §7查看战绩"));
         sender.sendMessage(Ui.c("§e/bw maps §7轮换地图    §e/bw rates §7产速   §e/bw status §7对局状态"));
+        sender.sendMessage(Ui.c("§e/bw base §7设施与维修    §b回城星 §7手持右键回到出生点"));
+        sender.sendMessage(Ui.c("§e/bw puzzle §7返回阵亡记忆赛   §e/bw soul §7灵能兑换"));
         if(sender.hasPermission(ADMIN))sender.sendMessage(Ui.c("§6管理  §e/bw next <地图> §7指定下一张   §e/bw start §7缩短倒计时   §e/bw stop <地图> §7终止"));
     }
     private static String interval(int ticks,long speed){return Shop.compact((double)ticks*Rules.UNIT/(20*speed));}
@@ -206,6 +208,8 @@ public final class IslandBeds extends JavaPlugin {
         s.sendMessage(Ui.c("§f铁 §e"+Shop.compact(1200.0*rules.multiplier/rules.iron)+"§7/分    §6金 §e"+Shop.compact(1200.0*rules.multiplier/rules.gold)+"§7/分    §8· §7未升级基地"));
         s.sendMessage(Ui.c("§b钻石  §f"+intervals(rules.diamond,rules.speeds[0])+" 秒    §8· §7I / II / III"));
         s.sendMessage(Ui.c("§a绿宝石  §f"+intervals(rules.emerald,rules.emeraldSpeed)+" 秒    §8· §7I / II / III"));
+        s.sendMessage(Ui.c("§b基地钻石  §f"+intervals(rules.forgeDiamond,Rules.UNIT)+" 秒    §8· §7熔炉 II / III / IV"));
+        s.sendMessage(Ui.c("§7基地铁金 §f"+(rules.split?"内圈 1 格拾取，2 格内同队共享":"普通拾取")+" §8· §7钻石和绿宝石不共享"));
         s.sendMessage(Ui.c("§a基地绿宝石  §f"+intervals(rules.forgeEmerald,rules.emeraldSpeed)+" 秒    §8· §7熔炉 III / IV"));
     }
     @Override public boolean onCommand(CommandSender sender,Command cmd,String label,String[] args){
@@ -247,6 +251,18 @@ public final class IslandBeds extends JavaPlugin {
             case "join","play" -> join(p);
             case "leave","exit" -> leave(p);
             case "stats" -> records.stats(p);
+            case "puzzle","soul" -> {
+                Match g=match(p);
+                if(g==null||!g.spirits.allowed(g.member(p))){Ui.say(p,"§7请在无床阵亡后、队伍淘汰前使用。");return true;}
+                if(sub.equals("soul"))g.spirits.open(p,g.member(p),false);
+                else if(g.spirits.playing(g.member(p)))g.spirits.open(p,g.member(p),true);
+                else g.spirits.enter(p,g.member(p));
+            }
+            case "base" -> {
+                Match g=match(p);
+                if(g==null||g.phase!=Match.Phase.RUNNING||g.member(p)==null){Ui.say(p,"§7请在对局中使用。");return true;}
+                g.bases.info(p,g.member(p));
+            }
             case "rejoin" -> {
                 var g=reserved.get(p.getUniqueId());
                 if(g==null||!g.reconnect(p))Ui.say(p,"§7没有可重连的对局。");
@@ -257,7 +273,7 @@ public final class IslandBeds extends JavaPlugin {
     }
     @Override public List<String> onTabComplete(CommandSender sender,Command cmd,String alias,String[] args) {
         boolean admin=sender.hasPermission(ADMIN);
-        var ops=new ArrayList<>(List.of("lobby","join","leave","rejoin","maps","status","rates","stats","help"));
+        var ops=new ArrayList<>(List.of("lobby","join","leave","rejoin","maps","status","rates","stats","base","puzzle","soul","help"));
         if(admin)ops.addAll(List.of("next","start","stop"));
         List<String> list=args.length==1?ops:args.length==2&&admin&&List.of("next","stop","start").contains(args[0])?rules.rotation:List.of();
         return list.stream().filter(o->o.startsWith(args[args.length-1].toLowerCase(Locale.ROOT))).toList();

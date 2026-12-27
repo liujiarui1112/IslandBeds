@@ -1,10 +1,20 @@
 package cn.xianjian.islandbeds;
 
 import org.bukkit.*;
-import org.bukkit.inventory.Inventory;
 import java.util.*;
 
 final class Squad {
+    enum Facility {
+        ASSISTANT("assistant","资源助手",Material.CHEST,8),
+        BRIDGE("bridge","自动修桥",Material.RAIL,12),
+        RECALL("recall","队友回城台",Material.NETHER_STAR,12);
+        final String key,title;
+        final Material icon;
+        final int price;
+        Facility(String key,String title,Material icon,int price){
+            this.key=key;this.title=title;this.icon=icon;this.price=price;
+        }
+    }
     enum Trap {
         DARK("失明陷阱",Material.TRIPWIRE_HOOK,"入侵者失明、缓慢 8 秒"),
         FATIGUE("挖掘疲劳",Material.IRON_PICKAXE,"入侵者挖掘疲劳 10 秒"),
@@ -15,12 +25,19 @@ final class Squad {
     }
     final Field.Base base;
     final Side side;
-    final Inventory chest;
-    boolean bed=true,eliminated=false;
+    final TeamVault vault;
+    final BedState bed;
+    org.bukkit.block.data.BlockData footData,headData;
+    int energy;
+    boolean waitingForRevival,teamRevived;
+    final EnumSet<Facility> facilities=EnumSet.noneOf(Facility.class);
+    int assistantStart=-1,nextRepair,repairedBlocks,removedBlocks;
+    boolean eliminated;
     int sharp,protection,haste,forge,heal,alarmUntil;
     final Deque<Trap> traps=new ArrayDeque<>();
-    Squad(Field.Base base){
+    Squad(Field.Base base,BaseSettings cfg){
         this.base=base;side=base.color();
-        chest=Bukkit.createInventory(null,27,Ui.c(side.name+" §8· 队伍箱"));
+        bed=new BedState(cfg.hearts,cfg.shield);
+        vault=new TeamVault(side);
     }
 }

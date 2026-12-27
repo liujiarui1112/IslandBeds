@@ -16,6 +16,7 @@ final class Worlds {
     private static final String STAMP=".islandbeds-round";
     private final JavaPlugin plugin;
     final Map<String,Field> maps;
+    final Map<String,CenterZone> centers=new HashMap<>();
     private final Map<String,Template> templates=new HashMap<>();
     private final Map<UUID,Path> ephemeral=new HashMap<>();
     private Path namespaceDir;
@@ -25,7 +26,14 @@ final class Worlds {
         this.plugin=plugin;
         maps=Field.load(plugin);
         templates.put("lobby-v1",new Template(plugin,"lobby-v1",70));
-        for(var field:maps.values())templates.put(field.id(),new Template(plugin,field.id(),field.waitingY()));
+        for(var field:maps.values()){
+            Template generator=new Template(plugin,field.id(),field.waitingY());
+            templates.put(field.id(),generator);
+            var zone=generator.center(field);
+            for(var point:field.diamonds())if(zone.middle(point.x(),point.z()))
+                throw new IOException("中岛与钻石岛识别重叠 "+field.id());
+            centers.put(field.id(),zone);
+        }
     }
     static Location arrival(World w){return new Location(w,-24.5,70.05,.5,-90,10);}
     static Location arrival(World w,org.bukkit.entity.Player player) {
@@ -109,7 +117,21 @@ final class Worlds {
         }
         return w;
     }
-    CompletableFuture<Void> prepare(World w,Field field){return templates.get(field.id()).prepare(w,plugin);}
+    CompletableFuture<Void> prepare(World w,Field field){
+        var jobs=new ArrayList<CompletableFuture<?>>();
+        jobs.add(templates.get(field.id()).prepare(w,plugin));
+        var seen=new HashSet<Long>();
+        for(var base:field.bases())for(int i=0;i<4;i++){
+            var at=base.puzzle(i,field.limit());
+            for(int x=(at.x()-4)>>4;x<=(at.x()+3)>>4;x++)for(int z=(at.z()-4)>>4;z<=(at.z()+4)>>4;z++){
+                if(!seen.add(((long)x<<32)|(z&0xffffffffL)))continue;
+                jobs.add(w.getChunkAtAsync(x,z,true).thenAccept(c->{
+                    if(plugin.isEnabled()&&Bukkit.getWorld(w.getUID())==w)c.addPluginChunkTicket(plugin);
+                }));
+            }
+        }
+        return CompletableFuture.allOf(jobs.toArray(CompletableFuture<?>[]::new));
+    }
     void removeCage(World w,Field field){templates.get(field.id()).clearWaitingRoom(w);}
     private boolean active(Path p) {return Bukkit.getWorld(new NamespacedKey(NS,p.getFileName().toString()))!=null;}
     void close(World w) {

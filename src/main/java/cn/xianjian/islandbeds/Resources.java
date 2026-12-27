@@ -18,6 +18,7 @@ final class Resources {
             nodes.add(new Node(forge.clone().add(-.19,.16,-.1),team,Material.IRON_INGOT,cfg.ironCap));
             nodes.add(new Node(forge.clone().add(.19,.16,.1),team,Material.GOLD_INGOT,cfg.goldCap));
             nodes.add(new Node(forge.clone().add(0,.16,-.22),team,Material.EMERALD,cfg.forgeCap));
+            nodes.add(new Node(forge.clone().add(0,.16,.22),team,Material.DIAMOND,cfg.forgeDiamondCap));
         }
         for(Field.Point p:game.map.diamonds())nodes.add(new Node(p.at(game.world).add(0,1.13,0),null,Material.DIAMOND,cfg.diamondCap));
         for(Field.Point p:game.map.emeralds())nodes.add(new Node(p.at(game.world).add(0,1.13,0),null,Material.EMERALD,cfg.emeraldCap));
@@ -29,6 +30,7 @@ final class Resources {
         final Squad base;
         final Material currency;
         final Rules.Clock clock=new Rules.Clock();
+        final BaseSettings.Share share=new BaseSettings.Share();
         final int cap;
         int amount;
         Item visual;
@@ -56,7 +58,11 @@ final class Resources {
             var rules=game.rules;
             long speed=currency==Material.EMERALD?rules.emeraldSpeed:rules.speeds[0];
             if(base!=null) {
-                if(currency==Material.EMERALD) {
+                if(currency==Material.DIAMOND) {
+                    if(base.forge<2)return;
+                    period=rules.forgeDiamond[base.forge-2];
+                    speed=Rules.UNIT;
+                } else if(currency==Material.EMERALD) {
                     if(base.forge<3)return;
                     period=rules.forgeEmerald[base.forge-3];
                 } else {
@@ -74,6 +80,15 @@ final class Resources {
             int count=clock.tick(period,speed);
             amount=Math.min(cap,amount+count);
             if(amount>0 && ((game.age&1)==0 || count>0))take();
+            if(base!=null && !base.eliminated && amount>0 && base.assistantStart>=0 &&
+                    game.age>base.assistantStart && (game.age-base.assistantStart)%rules.base.storeEvery==0){
+                // Claim only uncollected items. Rounding is tracked separately for each material.
+                int move=share.transfer(amount,rules.base.percent);
+                if(move>0){
+                    base.vault.deposit(new ItemStack(currency,move));
+                    amount-=move;
+                }
+            }
             if(before!=amount || (amount!=0 && (visual==null||!visual.isValid())))refresh();
             if(beacon!=null && game.age%10==0) {
                 float angle=(float)((game.age%160)*Math.PI/80);
@@ -93,24 +108,30 @@ final class Resources {
         }
         void take() {
             Fighter near=null; double best=Double.MAX_VALUE;
+            boolean shared=base!=null&&game.rules.split&&(currency==Material.IRON_INGOT||currency==Material.GOLD_INGOT);
+            double cx=base==null?at.getX():base.base.forge().x()+.5;
+            double cz=base==null?at.getZ():base.base.forge().z()+.5;
             List<Fighter> nearby=null;
             for(Fighter f:game.roster.values()){
                 if(!f.alive())continue;
                 Player p=f.online();if(p==null||p.getWorld()!=game.world)continue;
                 Location l=p.getLocation();
-                double dx=at.getX()-l.getX(),dz=at.getZ()-l.getZ(),dy=at.getY()-l.getY();
+                double dx=cx-l.getX(),dz=cz-l.getZ(),dy=at.getY()-l.getY();
                 double r=dx*dx+dz*dz;
-                if(r>(base==null?1.45:2.10)||dy>1.85||dy< -1.18)continue;
-                if(nearby==null)nearby=new ArrayList<>(4);
-                nearby.add(f);
-                if(r<best && Gear.room(p,currency)>0){near=f;best=r;}
+                if(dy>1.85||dy< -1.18)continue;
+                // A teammate in the 2-block ring receives a share, but never starts the pickup.
+                if(shared&&r<=4){
+                    if(nearby==null)nearby=new ArrayList<>(4);
+                    nearby.add(f);
+                }
+                if(r<=(base==null?1.45:1.0)&&r<best&&Gear.room(p,currency)>0){near=f;best=r;}
             }
             if(near==null)return;
             Player winner=near.online();
             int received=add(winner,amount);
             if(received==0)return;
             amount-=received;
-            if(base!=null && game.rules.split) {
+            if(shared&&nearby!=null) {
                 for(Fighter f:nearby) if(f!=near && f.team==near.team) add(f.online(),received);
             }
         }

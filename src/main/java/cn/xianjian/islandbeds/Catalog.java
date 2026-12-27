@@ -24,12 +24,18 @@ final class Catalog {
     final Map<String,Goods> goods=new LinkedHashMap<>();
     final Map<String,Price> prices=new LinkedHashMap<>();
     final Map<String,List<Integer>> upgrades=new HashMap<>();
+    final Map<Squad.Facility,Integer> facilities=new EnumMap<>(Squad.Facility.class);
     static final List<String> QUICK=List.of("wool","stone-sword","iron-sword","iron-armor","shears","pick","axe",
         "wood","endstone","glass","bow","arrow","invisible","jump","apple","fireball","tnt","pearl","water","bridge","milk");
     Catalog(JavaPlugin plugin)throws Exception {
         var file=new File(plugin.getDataFolder(),"shop.yml");
         if(!file.exists())plugin.saveResource("shop.yml",false);
         YamlConfiguration cfg=new YamlConfiguration();cfg.load(file);
+        for(var facility:Squad.Facility.values()) {
+            int price=cfg.getInt("facilities."+facility.key,facility.price);
+            if(price<1||price>256)throw new IOException("设施价格需为 1 至 256 颗钻石 "+facility.key);
+            facilities.put(facility,price);
+        }
         add(Page.BLOCK,"wool","羊毛",Material.WHITE_WOOL,"左键切换快速搭路，右键沿所点方块面铺路");
         add(Page.BLOCK,"clay","陶瓦",Material.TERRACOTTA,"可用镐拆除的护床建材");
         add(Page.BLOCK,"glass","防爆玻璃",Material.GLASS,"保护身后的方块免受爆炸影响");
@@ -37,16 +43,16 @@ final class Catalog {
         add(Page.BLOCK,"ladder","梯子",Material.LADDER,"攀爬与高处落地");
         add(Page.BLOCK,"wood","橡木木板",Material.OAK_PLANKS,"需要斧头才能快速破坏");
         add(Page.BLOCK,"obsidian","黑曜石",Material.OBSIDIAN,"防爆，需要钻石镐才能拆除");
-        add(Page.MELEE,"stone-sword","石剑",Material.STONE_SWORD,"更换初始木剑");
-        add(Page.MELEE,"iron-sword","铁剑",Material.IRON_SWORD,"近战武器，阵亡后失去");
-        add(Page.MELEE,"diamond-sword","钻石剑",Material.DIAMOND_SWORD,"高伤害近战武器");
-        add(Page.MELEE,"stick","击退棒",Material.STICK,"击退 I · 把敌人推下桥");
+        add(Page.MELEE,"stone-sword","石剑",Material.STONE_SWORD,"击退 I，可叠加团队锋利");
+        add(Page.MELEE,"iron-sword","铁剑",Material.IRON_SWORD,"击退 I，可叠加团队锋利");
+        add(Page.MELEE,"diamond-sword","钻石剑",Material.DIAMOND_SWORD,"击退 I，可叠加团队锋利");
+        add(Page.MELEE,"stick","击退棒",Material.STICK,"击退 X · 把敌人推下桥");
         add(Page.ARMOR,"chain-armor","锁链护甲",Material.CHAINMAIL_BOOTS,"护腿和靴子，本局重生保留");
         add(Page.ARMOR,"iron-armor","铁护甲",Material.IRON_BOOTS,"护腿和靴子，本局重生保留");
         add(Page.ARMOR,"diamond-armor","钻石护甲",Material.DIAMOND_BOOTS,"护腿和靴子，本局重生保留");
-        add(Page.TOOL,"shears","永久剪刀",Material.SHEARS,"快速剪开羊毛，本局重生保留");
-        add(Page.TOOL,"pick","镐",Material.WOODEN_PICKAXE,"连续购买升级，死亡降一级，最低木镐");
-        add(Page.TOOL,"axe","斧",Material.WOODEN_AXE,"连续购买升级，死亡降一级，最低木斧");
+        add(Page.TOOL,"shears","剪刀",Material.SHEARS,"有床重生保留，灵能返场需重买");
+        add(Page.TOOL,"pick","镐",Material.WOODEN_PICKAXE,"有床重生降一级，最低木镐。灵能返场重买");
+        add(Page.TOOL,"axe","斧",Material.WOODEN_AXE,"有床重生降一级，最低木斧。灵能返场重买");
         add(Page.BOW,"arrow","箭",Material.ARROW,"弓使用的箭矢");
         add(Page.BOW,"bow","弓",Material.BOW,"远距离射击");
         add(Page.BOW,"power-bow","强力弓",Material.BOW,"力量 I");
@@ -55,7 +61,7 @@ final class Catalog {
         add(Page.BREW,"jump","跳跃药水",Material.POTION,"跳跃提升 V · 45 秒");
         add(Page.BREW,"invisible","隐身药水",Material.POTION,"隐身 30 秒，交战或警报会显形");
         add(Page.GEAR,"apple","金苹果",Material.GOLDEN_APPLE,"短暂恢复与额外生命");
-        add(Page.GEAR,"fireball","火球",Material.FIRE_CHARGE,"右键发射，击退敌人或反冲起跳");
+        add(Page.GEAR,"fireball","烈焰弹",Material.FIRE_CHARGE,"右键发射，击退敌人或反冲起跳");
         add(Page.GEAR,"tnt","TNT",Material.TNT,"放置后自动点燃，4 秒后爆炸");
         add(Page.GEAR,"pearl","末影珍珠",Material.ENDER_PEARL,"投掷后传送到落点");
         add(Page.GEAR,"water","水桶",Material.WATER_BUCKET,"布置水流或缓冲落地");
@@ -115,14 +121,17 @@ final class Catalog {
             rank=switch(id){case "chain-armor"->1;case "iron-armor"->2;default->3;};
             max=f.armor>=rank;s=new ItemStack(g.type);
         } else if(id.equals("shears")){s=Gear.shears();max=f.shears;}
-        else if(Gear.blade(g.type))s=Gear.sword(g.type,team);
+        else if(Gear.blade(g.type)){
+            s=Gear.sword(g.type,team);
+            s.addEnchantment(Enchantment.KNOCKBACK,1);
+        }
         else if(g.page==Page.BREW)s=Ui.tag(Ui.decorate(brew(id),"§d"+g.label,"§7"+g.detail),id);
         else if(g.type==Material.BOW){
             s=Gear.durable(Material.BOW);
             if(!id.equals("bow"))s.addUnsafeEnchantment(Enchantment.POWER,1);
             if(id.equals("punch-bow"))s.addUnsafeEnchantment(Enchantment.PUNCH,1);
         } else if(id.equals("stick")) {
-            s=Ui.decorate(new ItemStack(g.type),"§b击退棒");s.addUnsafeEnchantment(Enchantment.KNOCKBACK,1);
+            s=Ui.decorate(new ItemStack(g.type),"§b击退棒");s.addUnsafeEnchantment(Enchantment.KNOCKBACK,10);
         } else if(g.page==Page.GEAR && !Set.of("pearl","apple","water","tnt","sponge").contains(id)){
             s=Ui.tag(Ui.decorate(new ItemStack(g.type),"§b"+g.label,"§7"+g.detail),id);
         } else {

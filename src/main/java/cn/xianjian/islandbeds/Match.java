@@ -18,26 +18,32 @@ final class Match {
     final Map<UUID,Fighter> roster=new LinkedHashMap<>();
     final EnumMap<Side,Squad> teams=new EnumMap<>(Side.class);
     final Powers powers;
+    final Bases bases;
+    final SpiritGames spirits;
     private Resources resources;
+    private WorldBorder battleBorder;
     private int countdown=-1,emptyTicks,finishTicks,stage;
     int age;
     Phase phase=Phase.WAITING;
     boolean ready;
     Match(IslandBeds plugin,Field map)throws Exception {
         this.plugin=plugin;this.rules=plugin.rules;this.map=map;
-        for(var base:map.bases())teams.put(base.color(),new Squad(base));
+        for(var base:map.bases())teams.put(base.color(),new Squad(base,rules.base));
         world=plugin.worlds.arena(map);
         powers=new Powers(this);
+        bases=new Bases(this);
+        spirits=new SpiritGames(this);
         plugin.worlds.prepare(world,map).whenComplete((ok,error)->plugin.later(()->{
             if(phase==Phase.CLOSED)return;
             if(error!=null) {
                 plugin.getLogger().log(Level.SEVERE,"地图加载失败 "+map.name(),error);abort();return;
             }
+            for(var base:map.bases())for(int i=0;i<4;i++)SpiritRoom.build(this,base,i);
             ready=true;
             for(Fighter f:List.copyOf(roster.values())){
                 Player p=f.online();if(p!=null)toCage(p);
             }
-            plugin.getLogger().info("地图就绪 "+map.name()+" · 已校准 4 个基地和 6 个公共资源点");
+            plugin.getLogger().info("地图就绪 "+map.name()+" · 4 个基地、6 个公共资源点、16 个记忆赛场地");
         }));
     }
     Fighter member(Player p){return p==null?null:roster.get(p.getUniqueId());}
@@ -73,7 +79,7 @@ final class Match {
         panel(p);return true;
     }
     private void toCage(Player p) {
-        Sessions.clean(p,GameMode.ADVENTURE,false);
+        Sessions.clean(p,GameMode.ADVENTURE);
         if(!plugin.sessions.warp(p,map.waiting(world,member(p).waitingSlot))){plugin.returnLobby(p);return;}
         Ui.bar(p,"");
         p.getInventory().setItem(8,IslandBeds.backItem());
@@ -115,15 +121,20 @@ final class Match {
         }
         age++;
         if(stage<rules.events.length && age>=rules.events[stage]){stageEvent(stage++);if(phase!=Phase.RUNNING)return;}
+        if(battleBorder!=null&&age%10==0)battleBorder.setSize(2*ringRadius());
         resources.tick();
         powers.tick();
+        bases.tick();
+        spirits.tick();
+        if(phase!=Phase.RUNNING)return;
         for(Fighter f:List.copyOf(roster.values())) {
             if(phase!=Phase.RUNNING)return;
-            if(f.left||f.out)continue;
+            if(f.left)continue;
             if(f.offline){
                 if(age>=f.lease)expire(f);
                 continue;
             }
+            if(f.out)continue;
             Player p=f.online();if(p==null)continue;
             if(f.reborn>=0){
                 int left=f.reborn-age;
@@ -136,8 +147,10 @@ final class Match {
             }
             Location at=p.getLocation();
             if(at.getY()<map.voidY()){death(f,null,false,"坠入虚空");continue;}
+            bases.step(p,f,at);
+            at=p.getLocation();
             if(age%5==0){
-                if(age>=rules.events[5]&&!world.getWorldBorder().isInside(at)) {
+                if(age>=rules.events[5]&&!insideRing(at)) {
                     if(age%20==0)p.damage(3);
                     if(!canPlay(f))continue;
                 }
@@ -147,7 +160,7 @@ final class Match {
             if(age%20==0){
                 if(f.team.heal>0&&f.team.base.near(at))p.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION,80,0,true,false,true));
                 if(f.hidden)Gear.disguise(this,f,false);
-                if(f.track!=null)track(p,f,false);
+                if(f.track!=null&&f.recallStart==null&&f.collectTicks==0)track(p,f,false);
                 if(age%40==0)Gear.refresh(p,f);
             }
         }
@@ -167,6 +180,8 @@ final class Match {
         });
         phase=Phase.RUNNING;age=0;
         for(Squad t:teams.values()) {
+            t.footData=t.base.foot().block(world).getBlockData();
+            t.headData=t.base.head().block(world).getBlockData();
             vendor(t.base.items(),t,"items","§6§l物品商店");
             vendor(t.base.upgrades(),t,"upgrades","§b§l团队升级");
         }
@@ -178,7 +193,9 @@ final class Match {
             for(var other:roster.values())panel.assign(other.team.side,other.name);
             spawn(p,f,true);
             Ui.say(p,"§e"+map.name()+" §8· §f守住己方床，破坏敌方床并淘汰敌队。");
+            Ui.say(p,"§c"+"♥".repeat(rules.base.hearts)+" §f每次拆床扣 1 心，保护 "+rules.base.shield/20+" 秒。§b/bw base §7查看维修和基地经营。");
             Ui.say(p,"§7身后领取铁金，右键商人购物。聊天默认发给队友，前缀 §f! §7发全场。");
+            Ui.say(p,"§7各岛普通箱通向己方队伍箱，紫色潜影盒通向私人仓库。无床阵亡可玩记忆赛。");
             Ui.say(p,"§7手持羊毛 §e左键切换快速搭路§7。开启后右键沿所点的面铺至多 §f"+(rules.bridgeExtra+1)+" §7格，只扣 1 块。");
         }
         plugin.worlds.removeCage(world,map);
@@ -192,13 +209,46 @@ final class Match {
     }
     private void spawn(Player p,Fighter f,boolean first) {
         f.beginLife(age);
-        Sessions.clean(p,GameMode.SURVIVAL,rules.fast);
+        Sessions.clean(p,GameMode.SURVIVAL);
         var pos=f.team.base.start(world,f.spawnSlot);
         if(!plugin.sessions.warp(p,pos))throw new IllegalStateException("无法传送到出生点 "+p.getName());
-        Gear.kit(p,f);p.setCompassTarget(f.team.base.foot().at(world));
+        if(battleBorder!=null)p.setWorldBorder(battleBorder);
+        bases.restoreFor(p,f);
+        Gear.kit(p,f);bases.issueStar(p,f);p.setCompassTarget(f.team.base.foot().at(world));
         if(first)Ui.title(p,f.team.side.name,"§f守床 · 收集资源 · 淘汰敌队",40);
         else Ui.title(p,"§a已重生","§f短暂保护，攻击后解除",20);
         Ui.sound(p,first?Sound.BLOCK_BEACON_ACTIVATE:Sound.ENTITY_PLAYER_LEVELUP,1.35f);
+    }
+    void revive(Fighter f){
+        Player p=f.online();if(p==null)return;
+        spirits.leave(p,f);
+        f.out=false;f.pick=0;f.axe=0;f.shears=false;
+        spawn(p,f,false);
+        Ui.title(p,"§d灵能复活","§f护甲与队伍升级保留 · 重新出战",34);
+        panel(p);
+    }
+    boolean restoreBed(Squad t){
+        var foot=t.base.foot().block(world);var head=t.base.head().block(world);
+        if(!foot.isEmpty()||!head.isEmpty()||!t.bed.restoreSingle())return false;
+        foot.setBlockData(t.footData,false);head.setBlockData(t.headData,false);
+        forPlayers(p->{
+            if(!canPlay(member(p)))return;
+            var at=p.getLocation();
+            if(t.base.bed(at.getBlock())&&at.getY()<foot.getY()+.58){
+                at.setY(foot.getY()+.60);
+                plugin.sessions.warp(p,at);
+            }
+        });
+        return true;
+    }
+    private double ringRadius(){
+        int length=Math.max(20,rules.events[6]-rules.events[5]-200);
+        double progress=Math.clamp((age-rules.events[5])/(double)length,0,1);
+        return (map.limit()+.5)*(1-progress)+9*progress;
+    }
+    boolean insideRing(Location l){
+        if(age<rules.events[5])return true;
+        return Math.max(Math.abs(l.getX()-.5),Math.abs(l.getZ()-.5))<ringRadius();
     }
     private void stageEvent(int i) {
         if(i==6){
@@ -207,18 +257,23 @@ final class Match {
             finish(win);return;
         }
         if(i==4){
-            for(var t:teams.values())if(t.bed)destroy(t,null);
-            say("§c所有床都已消失，接下来阵亡将无法重生。");
+            for(var t:teams.values())if(t.bed.standing())destroy(t,null);
+            say("§c所有床都已消失。§f仍可花 4 点复活一人、12 点复活全队，均不复床。决胜阶段关闭复活。");
             forPlayers(p->Ui.title(p,"§c全场拆床","§f最后存活的队伍获胜",50));
             evaluate();return;
         }
         if(i==5){
-            long sec=Math.max(1,(rules.events[6]-rules.events[5])/20-10);
-            var border=world.getWorldBorder();
-            border.setSize(2*map.limit()+1);
-            border.changeSize(18,sec*20);
-            say("§c边界开始收缩，尽快前往中央岛。");
-            forPlayers(p->Ui.title(p,"§6决胜阶段","§f边界开始向中心收缩",48));
+            for(var f:roster.values())if(f.offline&&f.pendingRevival&&!f.left)dropSeat(f);
+            evaluate();
+            if(phase!=Phase.RUNNING)return;
+            // Keep the actual dimension border outside the memory platforms. Only live players
+            // receive a shrinking virtual border. Damage, placement and pearls use the same clock.
+            battleBorder=Bukkit.createWorldBorder();
+            battleBorder.setCenter(.5,.5);battleBorder.setWarningDistance(2);
+            battleBorder.setSize(2*ringRadius());
+            forPlayers(p->{if(canPlay(member(p)))p.setWorldBorder(battleBorder);});
+            say("§c所有复活已关闭，边界开始收缩。§f阵亡队员仍可给场上的队友兑换绿宝石。");
+            forPlayers(p->Ui.title(p,"§6决胜阶段","§f禁止复活 · 请前往中岛",48));
         }else say("§e"+Rules.STAGES[i]+" §f已生效，资源点产量提升！");
         forPlayers(p->Ui.sound(p,Sound.BLOCK_NOTE_BLOCK_CHIME,1.25f));
     }
@@ -274,11 +329,32 @@ final class Match {
         if(next||Ui.kind(p.getInventory().getItemInMainHand()).equals("tracker"))
             Ui.bar(p,(target==null?f.track.name+" §7暂无可追踪目标":f.track.name+" §f"+target.getName()+" §e"+Math.round(Math.sqrt(best))+" 格")+" §8· §7右键切换");
     }
-    Squad bedAt(Block b){for(Squad t:teams.values())if(t.bed&&t.base.bed(b))return t;return null;}
+    Squad bedAt(Block b){for(Squad t:teams.values())if(t.bed.standing()&&t.base.bed(b))return t;return null;}
     void destroy(Squad t,Fighter breaker){
-        if(!t.bed||phase!=Phase.RUNNING)return;
+        if(!t.bed.standing()||phase!=Phase.RUNNING)return;
         if(breaker!=null && (!canPlay(breaker)||breaker.team==t))return;
-        t.bed=false;
+        if(breaker!=null){
+            var result=t.bed.strike(age);
+            if(result==BedState.Result.PROTECTED){
+                if(breaker.online()!=null)Ui.bar(breaker.online(),"§b床处于保护中，还剩 "+Rules.time(t.bed.remaining(age)));
+                return;
+            }
+            if(result==BedState.Result.GONE)return;
+            bases.inCombat(breaker);
+            if(result==BedState.Result.DAMAGED){
+                say(t.side.name+"§f的床被 "+breaker.display()+" §f拆掉 1 心   "+t.bed.display(age)+" §b保护中");
+                forPlayers(p->{
+                    if(member(p).team==t){
+                        Ui.title(p,"§c床受损  "+t.bed.hearts()+" / "+t.bed.max,"§b保护 "+rules.base.shield/20+" 秒 §8· §f仍可重生",40);
+                        Ui.sound(p,Sound.BLOCK_BELL_USE,1.1f);
+                    }else if(member(p)==breaker)Ui.sound(p,Sound.ENTITY_EXPERIENCE_ORB_PICKUP,1.1f);
+                });
+                if(t.bed.canRepair())teamMessage(t,bases.instructions());
+                forPlayers(this::panel);
+                return;
+            }
+        }else t.bed.remove();
+        bases.bedGone(t);
         t.base.foot().block(world).setType(Material.AIR,false);
         t.base.head().block(world).setType(Material.AIR,false);
         if(breaker!=null){
@@ -286,7 +362,7 @@ final class Match {
             say("§c✦ §f"+t.side.name+"§f的床被 "+breaker.display()+" §f摧毁！");
             forPlayers(p->{
                 if(member(p).team==t){
-                    Ui.title(p,"§c床已被摧毁","§f下次阵亡将被淘汰",55);
+                    Ui.title(p,"§c床已被摧毁","§f下次阵亡将进入岛后记忆赛",55);
                     Ui.sound(p,Sound.ENTITY_WITHER_DEATH,.85f);
                 }else Ui.sound(p,Sound.ENTITY_ENDER_DRAGON_GROWL,1.6f);
             });
@@ -294,14 +370,16 @@ final class Match {
         // A respawn earned before a break is honoured. A disconnected seat is released.
         for(var f:roster.values())if(f.team==t && f.offline && f.remains())dropSeat(f);
         if(breaker!=null)evaluate();
+        forPlayers(this::panel);
     }
     boolean openVault(Player p,Fighter f,Block target) {
         if(!canPlay(f))return false;
         for(Squad t:teams.values()){
-            if(t.base.ender().same(target)){p.openInventory(f.ender);Ui.sound(p,Sound.BLOCK_ENDER_CHEST_OPEN,1f);return true;}
+            if(t.base.ender().same(target)){p.openInventory(f.personal);Ui.sound(p,Sound.BLOCK_SHULKER_BOX_OPEN,1f);return true;}
             if(t.base.chest().same(target)){
-                if(f.team!=t&&!t.eliminated)Ui.fail(p,"敌队尚未淘汰，不能打开该队伍箱");
-                else {p.openInventory(t.chest);Ui.sound(p,Sound.BLOCK_CHEST_OPEN,1f);}
+                if(p.isSneaking())f.team.vault.pick(this,p,0);
+                else f.team.vault.open(p,0);
+                Ui.sound(p,Sound.BLOCK_CHEST_OPEN,1f);
                 return true;
             }
         }
@@ -310,6 +388,8 @@ final class Match {
     void hit(Fighter victim,Fighter enemy) {
         if(enemy==null||victim==enemy||enemy.team==victim.team)return;
         victim.lastHit=age;victim.attacker=enemy.id;
+        bases.inCombat(victim);
+        bases.inCombat(enemy);
         if(enemy.alive()){
             enemy.shieldUntil=0;
             if(enemy.hidden)Gear.reveal(this,enemy);
@@ -324,19 +404,15 @@ final class Match {
     private void loot(Fighter dead,Player victim,Fighter killer,boolean last){
         if(victim==null)return;
         Player to=killer!=null&&killer.alive()?killer.online():null;
-        Inventory chest=dead.team.chest;
+        TeamVault vault=dead.team.vault;
         for(Material m:Gear.MONEY){
             int n=Gear.count(victim,m);
-            if(last) {
-                for(ItemStack i:dead.ender.getContents())if(!Ui.empty(i)&&i.getType()==m)n+=i.getAmount();
-                dead.ender.remove(m);
-            }
             if(n==0)continue;
             if(to!=null)to.sendMessage(Ui.c("§a+ "+n+" "+Gear.unit(m)));
             while(n>0){
                 var s=new ItemStack(m,Math.min(n,64));n-=s.getAmount();
                 if(to!=null)Gear.give(to,s);
-                else if(last)chest.addItem(s).values().forEach(left->Gear.drop(dead.team.base.forge().at(world),left));
+                else if(last)vault.deposit(s);
                 else if(victim.getLocation().getY()>=map.voidY())Gear.drop(victim.getLocation(),s);
             }
         }
@@ -344,7 +420,9 @@ final class Match {
     void death(Fighter f,Fighter by,boolean forfeit,String cause) {
         if(!canPlay(f))return;
         Player p=f.online();Fighter killer=credit(f,by);
-        boolean last=forfeit||!f.team.bed;
+        boolean last=forfeit||!f.team.bed.standing();
+        if(f.parcel&&f.team.bed.canRepair())teamMessage(f.team,"§e维修件遗失，仍可去钻石岛重新领取。");
+        f.resetActions();
         if(p!=null){p.closeInventory();if(f.hidden)Gear.reveal(this,f);}
         f.deaths++;f.out=last;f.reborn=last?-1:age+rules.respawn;
         f.downgrade();
@@ -357,27 +435,27 @@ final class Match {
         if(p!=null){
             powers.ownerDied(f);
             Location here=p.getLocation();
-            Sessions.clean(p,GameMode.SPECTATOR,false);
+            Sessions.clean(p,GameMode.SPECTATOR);
             Location safe=(here.getY()<map.voidY()+3||!map.inBounds(here))?f.team.base.start(world).add(0,2,0):here;
             plugin.sessions.warp(p,safe);
             if(last){
-                Ui.title(p,"§c你已被淘汰","§f旁观比赛  §8· §e/bw lobby §f回大厅",55);
-                Ui.say(p,"§7可旁观队友，也可以使用 §f/bw join §7加入下一场。");
+                if(!forfeit&&plugin.current.get(f.id)==this&&spirits.hasChance(f.team))spirits.enter(p,f);
             }else Ui.title(p,"§c阵亡","§e"+(rules.respawn/20)+" §f秒后重生",18);
         }
         evaluate();
     }
-    private void evaluate() {
+    void evaluate() {
         if(phase!=Phase.RUNNING)return;
         int alive=0;Squad last=null;
         for(Squad t:teams.values()){
-            if(remaining(t)>0){last=t;alive++;continue;}
+            if(spirits.inLastStand(t)){last=t;alive++;continue;}
             if(!t.eliminated){
-                t.eliminated=true;if(t.bed)destroy(t,null);
+                t.eliminated=true;if(t.bed.standing())destroy(t,null);
+                spirits.eliminate(t);
                 say(t.side.name+" §7已全员淘汰。");
             }
         }
-        if(alive<=1)finish(last);
+        if(alive==0 || alive==1&&remaining(last)>0)finish(last);
     }
     private void record(Fighter f,boolean win) {
         if(f.scored||f.team==null)return;f.scored=true;
@@ -391,7 +469,7 @@ final class Match {
         if(phase!=Phase.RUNNING)return;
         phase=Phase.FINISHED;finishTicks=rules.finish;
         if(resources!=null)resources.clear();
-        powers.clear();
+        powers.clear();bases.clear();spirits.clear();
         String result=winner==null?"§e平局":winner.side.name+" §f获胜";
         var best=roster.values().stream().max(Comparator.comparingInt(f->f.finals*4+f.beds*3+f.kills)).orElse(null);
         for(Fighter f:roster.values()){
@@ -401,7 +479,11 @@ final class Match {
         forPlayers(p->{
             Fighter f=member(p);
             boolean won=f.team==winner;
-            p.closeInventory();
+            p.closeInventory();p.setWorldBorder(null);
+            if(f.out){
+                Sessions.clean(p,GameMode.SPECTATOR);
+                plugin.sessions.warp(p,f.team.base.start(world).add(0,3,0));
+            }
             Ui.title(p,won?"§6§l胜利":result,"§f破床 "+f.beds+"    §b最终击杀 "+f.finals+"    §7击杀 "+f.kills,95);
             Ui.sound(p,won?Sound.UI_TOAST_CHALLENGE_COMPLETE:Sound.BLOCK_NOTE_BLOCK_CHIME,1f);
             Ui.say(p,result+"  §8· §7"+map.name()+"   "+Rules.time(age));
@@ -412,14 +494,19 @@ final class Match {
 
     void leave(Player p,boolean disconnect){
         Fighter f=member(p);if(f==null||f.left)return;
+        spirits.leave(p,f);
         plugin.current.remove(f.id,this);
         if(phase==Phase.WAITING){
             roster.remove(f.id);refreshCountdown();
             say("§7"+f.name+" 离开了队列   §f"+roster.size()+"§7/16");
             return;
         }
+        if(phase==Phase.RUNNING&&disconnect&&f.out&&!f.team.eliminated){
+            f.offline=true;f.lease=age+rules.rejoin;plugin.reserved.put(f.id,this);
+            evaluate();return;
+        }
         if(phase==Phase.RUNNING&&f.remains()){
-            if(disconnect&&f.team.bed){
+            if(disconnect&&f.team.bed.standing()){
                 if(f.alive())death(f,null,false,"掉线");
                 if(phase==Phase.RUNNING&&f.remains()){
                     f.offline=true;f.lease=age+rules.rejoin;
@@ -440,14 +527,16 @@ final class Match {
     private void expire(Fighter f){dropSeat(f);say(f.display()+" §7重连超时。");evaluate();}
     boolean reconnect(Player p) {
         Fighter f=member(p);
-        if(phase!=Phase.RUNNING||f==null||!f.offline||!f.remains()||age>=f.lease||!f.team.bed)return false;
+        if(phase!=Phase.RUNNING||f==null||!f.offline||f.left||age>=f.lease||f.team.eliminated||
+            !f.out&&!f.team.bed.standing()&&!f.pendingRevival)return false;
         if(!plugin.sessions.capture(p))return false;
         plugin.reserved.remove(f.id,this);plugin.current.put(f.id,this);f.offline=false;
         Ui.Panel panel=plugin.sessions.panel(p);panel.clearTeams();
         for(var other:roster.values())panel.assign(other.team.side,other.name);
-        if(f.reborn<=age)spawn(p,f,false);
+        if(f.out)spirits.enter(p,f);
+        else if(f.reborn<=age)spawn(p,f,false);
         else {
-            Sessions.clean(p,GameMode.SPECTATOR,false);
+            Sessions.clean(p,GameMode.SPECTATOR);
             plugin.sessions.warp(p,f.team.base.start(world).add(0,2,0));
         }
         teamMessage(f.team,f.display()+" §a已重新连接。");return true;
@@ -464,18 +553,22 @@ final class Match {
             return;
         }
         if(f.team==null||phase==Phase.CLOSED)return;
+        if(spirits.draw(p,f,view))return;
         String[] line=new String[4];int i=0;
         for(Squad t:teams.values()) {
-            String mark=t.eliminated?"§c✕":t.bed?"§a✔":"§f"+remaining(t)+" 人";
+            String mark=t.eliminated?"§c✕":t.waitingForRevival?"§d闯关中":
+                t.bed.standing()?t.bed.display(age):"§f"+remaining(t)+" 人";
             line[i++]=t.side.name+"  "+mark+(f.team==t?"  §7◀ 你":"");
         }
         String soon=phase==Phase.FINISHED?"§e返回大厅  "+Rules.time(finishTicks):
             "§f"+Rules.STAGES[Math.min(stage,6)]+"  §e"+Rules.time(rules.events[Math.min(stage,6)]-age);
         String bridge=canPlay(f)&&Gear.wool(p.getInventory().getItemInMainHand().getType())?f.bridgeState():" ";
-        view.draw(p,"§7"+map.name()+"   §f"+Rules.time(age)," ",soon,"§8─────────────",
+        String souls=!f.team.bed.standing()||f.team.energy>0?"§d队伍灵能 §f"+f.team.energy:" ";
+        view.draw(p,"§7"+map.name()+"   §f"+Rules.time(age),souls,soon,"§8─────────────",
             line[0],line[1],line[2],line[3],"§8─────────────",
             "§7击杀     §f"+f.kills,"§7最终击杀 §b"+f.finals,"§7破床     §c"+f.beds,bridge,
-            f.out?"§e旁观中  §7/bw lobby":!f.team.bed?"§c无床 · 无法重生":"§a床仍在 · 可重生");
+            f.out?(f.team.eliminated?"§e旁观中  §7/bw lobby":"§d记忆赛 §f/bw puzzle"):!f.team.bed.standing()?"§c无床 · 阵亡可闯关":"§a床仍在 · 可重生",
+            bases.panel(f));
     }
     void abort(){
         if(phase==Phase.CLOSED)return;
@@ -484,7 +577,7 @@ final class Match {
     void close(){
         if(phase==Phase.CLOSED)return;
         phase=Phase.CLOSED;
-        if(resources!=null)resources.clear();powers.clear();
+        if(resources!=null)resources.clear();powers.clear();bases.clear();spirits.clear();
         for(var f:roster.values()){
             plugin.reserved.remove(f.id,this);
             if(!plugin.current.remove(f.id,this))continue;

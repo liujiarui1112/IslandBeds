@@ -52,3 +52,9 @@ upgrades:
   forge: [4, 8, 12, 16]
   heal: [3]
   traps: [1, 2, 4]
+
+# 基地设施每队每局各买一次，单位为钻石。旧版价格文件缺少这部分时使用以下默认值。
+facilities:
+  assistant: 8
+  bridge: 12
+  recall: 12

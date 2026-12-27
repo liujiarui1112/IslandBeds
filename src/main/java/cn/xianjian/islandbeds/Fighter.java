@@ -8,7 +8,7 @@ import java.util.*;
 final class Fighter {
     final UUID id;
     final String name;
-    final Inventory ender= Bukkit.createInventory(null,27,Ui.c("§5个人末影箱 §8· 本局保留"));
+    final Inventory personal= Bukkit.createInventory(null,27,Ui.c("§5私人潜影盒 §8· 仅本人可见"));
     Squad team;
     int kills,finals,beds,deaths;
     int waitingSlot,spawnSlot;
@@ -19,6 +19,14 @@ final class Fighter {
     boolean quickBridge;
     int lastToggle=-20;
     int lastHit=-1000;
+    int recallUntil,recallDue,combatUntil,collectTicks;
+    Location recallStart;
+    Field.Point collectingAt;
+    boolean parcel,waitingForStar;
+    boolean singleRevival,pendingRevival;
+    void resetActions(){
+        recallStart=null;recallDue=0;collectTicks=0;collectingAt=null;parcel=false;waitingForStar=false;
+    }
     UUID attacker;
     Side track;
     boolean hidden;
@@ -33,7 +41,8 @@ final class Fighter {
     boolean remains(){return !out&&!left;}
     boolean protectedNow(int tick){return tick<shieldUntil;}
     void beginLife(int t){
-        reborn=-1;lease=-1;offline=false;attacker=null;lastHit=-1000;shieldUntil=t+60;
+        resetActions();
+        pendingRevival=false;reborn=-1;lease=-1;offline=false;attacker=null;lastHit=-1000;shieldUntil=t+60;
         milkUntil=0;ballUntil=0;eggUntil=0;hidden=false;track=null;
     }
     void downgrade(){pick=Math.max(pick>0?1:0,pick-1);axe=Math.max(axe>0?1:0,axe-1);}

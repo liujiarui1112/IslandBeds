@@ -61,6 +61,15 @@ final class RulesTest {
         for(int t:r.diamond)simulate(t,r.speeds[0],48000);
         for(int[] rates:List.of(r.emerald,r.forgeEmerald))for(int t:rates)simulate(t,r.emeraldSpeed,48000);
     }
+    @Test void forgeDiamondIntervalsAreFinalAndIndependentOfPublicRates()throws Exception{
+        var r=defaults();
+        assertArrayEquals(new int[]{1200,900,600},r.forgeDiamond);assertEquals(4,r.forgeDiamondCap);
+        for(int n:r.forgeDiamond){
+            assertEquals(0,simulate(n,Rules.UNIT,n-1));
+            assertEquals(1,simulate(n,Rules.UNIT,n));
+        }
+        assertEquals(.60,r.fireballPush);assertEquals(1.71,2.85*r.fireballBreak,.000001);
+    }
     @Test void upgradeDoesNotIntroduceABurst(){
         var c=new Rules.Clock();
         for(int i=0;i<599;i++)assertEquals(0,c.tick(600,Rules.UNIT));

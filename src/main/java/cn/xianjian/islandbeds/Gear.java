@@ -14,7 +14,7 @@ final class Gear {
     static final String[] PICKS={"","WOODEN","IRON","GOLDEN","DIAMOND"};
     static final String[] AXES={"","WOODEN","STONE","IRON","DIAMOND"};
     static final String[] ARMOR={"LEATHER","CHAINMAIL","IRON","DIAMOND"};
-    static final Set<String> LOCKED=Set.of("wood-sword","pick","axe","shears","armor","exit");
+    static final Set<String> LOCKED=Set.of("wood-sword","pick","axe","shears","armor","exit","home-star");
     static boolean bound(ItemStack s){return LOCKED.contains(Ui.kind(s));}
     static boolean wool(Material m){return m.name().endsWith("_WOOL");}
     static String unit(Material m) {return switch(m){

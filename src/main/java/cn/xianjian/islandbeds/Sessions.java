@@ -16,8 +16,7 @@ import java.util.logging.Level;
 
 /** Snapshots persist until the home teleport AND inventory restore have both succeeded. */
 final class Sessions {
-    private static final NamespacedKey FAST=new NamespacedKey(Worlds.NS,"duel_speed");
-    private record Session(YamlConfiguration data,Scoreboard original,Ui.Panel panel){}
+    private record Session(YamlConfiguration data,Scoreboard original,Ui.Panel panel,WorldBorder border){}
     private final JavaPlugin plugin;
     private final Path folder;
     private final Map<UUID,Session> active=new HashMap<>();
@@ -84,14 +83,17 @@ final class Sessions {
             c.set("collidable",p.isCollidable());c.set("noDamageMax",p.getMaximumNoDamageTicks());
             c.set("pearl",p.getCooldown(Material.ENDER_PEARL));
             Records.write(file(p),c.saveToString());
-            active.put(p.getUniqueId(),new Session(c,p.getScoreboard(),new Ui.Panel()));
+            active.put(p.getUniqueId(),new Session(c,p.getScoreboard(),new Ui.Panel(),p.getWorldBorder()));
             return true;
         } catch(Exception e) {
             plugin.getLogger().log(Level.SEVERE,"未能保存进场前的玩家状态 "+p.getName(),e);
             Ui.say(p,"§c背包快照未能写入，已取消进入。");return false;
         }
     }
-    static void clean(Player p,GameMode mode,boolean combat) {
+    static void clean(Player p,GameMode mode) {
+        p.setWorldBorder(null);
+        var reach=p.getAttribute(Attribute.BLOCK_INTERACTION_RANGE);
+        if(reach!=null)reach.removeModifier(SpiritRoom.REACH);
         p.closeInventory();p.setItemOnCursor(null);p.clearActiveItem();
         if(p.getGameMode()==GameMode.SPECTATOR)p.setSpectatorTarget(null);
         p.getInventory().clear();p.getInventory().setArmorContents(new ItemStack[4]);
@@ -105,11 +107,6 @@ final class Sessions {
         p.setExp(0);p.setLevel(0);p.setTotalExperience(0);
         p.setAbsorptionAmount(0);p.setHealth(maxHealth(p));p.setMaximumNoDamageTicks(20);p.setNoDamageTicks(0);
         p.setCooldown(Material.ENDER_PEARL,0);p.setVelocity(new Vector());
-        var speed=p.getAttribute(Attribute.ATTACK_SPEED);
-        if(speed!=null) {
-            speed.removeModifier(FAST);
-            if(combat)speed.addTransientModifier(new AttributeModifier(FAST,100,AttributeModifier.Operation.ADD_NUMBER));
-        }
     }
     boolean restore(Player p) {
         Session s=active.get(p.getUniqueId());
@@ -126,7 +123,8 @@ final class Sessions {
             p.closeInventory();
             if(p.getGameMode()==GameMode.SPECTATOR)p.setSpectatorTarget(null);
             if(!warp(p,home))throw new IOException("原位置传送被拦截");
-            clean(p,previous,false);
+            clean(p,previous);
+            if(s!=null&&s.border!=null)p.setWorldBorder(s.border);
             p.getInventory().setContents(inv);
             p.getInventory().setHeldItemSlot(c.getInt("slot"));
             for(Object v:c.getList("effects",List.of()))if(v instanceof PotionEffect effect)p.addPotionEffect(effect);

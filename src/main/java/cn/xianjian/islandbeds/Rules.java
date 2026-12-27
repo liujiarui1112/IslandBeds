@@ -8,24 +8,29 @@ import java.util.random.RandomGenerator;
 final class Rules {
     static final int MIN = 4, CAP = 16, SIDES = 4;
     static final long UNIT = 1_000_000L;
-    final boolean autoLobby, split, fast;
+    final boolean autoLobby, split;
+    final BaseSettings base;
     final boolean bridgeDefault;
     final int bridgeExtra;
     final int waitSeconds, fullSeconds, respawn, rejoin, finish;
-    final int iron, gold, ironCap, goldCap, diamondCap, emeraldCap, forgeCap;
-    final int[] diamond, emerald, forgeEmerald, events;
+    final int iron, gold, ironCap, goldCap, diamondCap, emeraldCap, forgeCap, forgeDiamondCap;
+    final int[] diamond, emerald, forgeEmerald, forgeDiamond, events;
     final long[] speeds;
-    final double multiplier, emeraldMultiplier;
+    final double multiplier, emeraldMultiplier, fireballPush, fireballBreak;
     final long emeraldSpeed;
     final Set<String> allowed;
     final List<String> rotation;
     static final List<String> MAPS = List.of("jurassic","ashore","invasion","dreamgrove-v2","eastwood","build-site");
-    static final String[] STAGES = {"钻石 II", "绿宝石 II", "钻石 III", "绿宝石 III", "全场拆床", "边界收缩", "时间到"};
+    static final String[] STAGES = {"钻石 II", "绿宝石 II", "钻石 III", "绿宝石 III", "全场拆床", "禁止复活 · 缩圈", "时间到"};
     static final String[] ROMAN = {"I","II","III","IV","V"};
 
     Rules(FileConfiguration cfg) {
+        base=new BaseSettings(cfg);
+        fireballPush=cfg.getDouble("fireball.knockback",.60);
+        fireballBreak=cfg.getDouble("fireball.break-radius",.60);
+        if(!(fireballPush>=0&&fireballPush<=3&&fireballBreak>=0&&fireballBreak<=3))
+            throw new IllegalArgumentException("烈焰弹系数须在 0 至 3 之间");
         autoLobby = cfg.getBoolean("lobby-on-join");
-        fast = cfg.getBoolean("fast-combat",true);
         bridgeDefault=cfg.getBoolean("quick-bridge.default-enabled",false);
         bridgeExtra=cfg.getInt("quick-bridge.extra-blocks",5);
         if(bridgeExtra<1||bridgeExtra>16)throw new IllegalArgumentException("quick-bridge.extra-blocks 需介于 1 和 16 之间");
@@ -48,6 +53,8 @@ final class Rules {
         diamond = seconds(cfg,"diamond-seconds",3);
         emerald = seconds(cfg,"emerald-seconds",3);
         forgeEmerald = seconds(cfg,"forge-emerald-seconds",2);
+        forgeDiamond=cfg.contains("resources.forge-diamond-seconds")?seconds(cfg,"forge-diamond-seconds",3):new int[]{1200,900,600};
+        forgeDiamondCap=cfg.contains("resources.limits.forge-diamond")?cap(cfg,"forge-diamond"):4;
         var rates = cfg.getDoubleList("resources.forge-factors");
         if (rates.size()!=5 || rates.getFirst()!=1.0) throw new IllegalArgumentException("forge-factors 需 5 项，并以 1.0 开头");
         speeds = new long[5];

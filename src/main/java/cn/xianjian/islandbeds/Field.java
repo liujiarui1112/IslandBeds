@@ -28,6 +28,27 @@ record Field(String id,String name,int waitingY,int limit,int voidY,int ceiling,
         boolean bed(Block b){return foot.same(b)||head.same(b);}
         boolean near(Location l){return spawn.distance2(l)<17*17 || foot.distance2(l)<11*11;}
         Location start(World w){return spawn.facing(w,foot);}
+        // One row perpendicular to the rear axis of the home island, including diagonal layouts.
+        Point puzzle(int slot,int limit){
+            if(slot<0||slot>3)throw new IllegalArgumentException("场地编号须在 0 至 3");
+            double dx=spawn.x-foot.x,dz=spawn.z-foot.z,length=Math.hypot(dx,dz);
+            if(length==0)throw new IllegalStateException("出生点与床重叠");
+            dx/=length;dz/=length;
+            int distance=12;
+            for(;;distance++){
+                boolean away=true;
+                for(int offset:new int[]{-21,-7,7,21}){
+                    double x=spawn.x+dx*distance-dz*offset,z=spawn.z+dz*distance+dx*offset;
+                    if(Math.max(Math.abs(x),Math.abs(z))<limit+9){away=false;break;}
+                }
+                if(away)break;
+                if(distance>limit*3)throw new IllegalStateException("岛后没有合适位置");
+            }
+            // Occupy the inner pair first in small matches.
+            int offset=new int[]{-7,7,-21,21}[slot];
+            return new Point((int)Math.round(spawn.x+dx*distance-dz*offset),Math.floor(spawn.y),
+                (int)Math.round(spawn.z+dz*distance+dx*offset));
+        }
         Location start(World w,int slot) {
             var pos=start(w);
             // All 24 team spawns have a clear cross of five floor blocks. Keep one

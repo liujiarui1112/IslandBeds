@@ -3,6 +3,7 @@ package cn.xianjian.islandbeds;
 import org.bukkit.*;
 import org.bukkit.block.*;
 import org.bukkit.block.data.Directional;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.*;
 import org.bukkit.inventory.*;
 import org.bukkit.util.Vector;
@@ -14,7 +15,13 @@ final class Powers {
     private record Guard(Mob mob,Fighter owner,int expires){}
     private final Match game;
     private final World world;
+    private final CenterZone central;
+    static final int CLEAN_TICKS=120*20;
     final Set<Block> placed=new HashSet<>(), water=new HashSet<>();
+    // Ownership follows the actual builder, including wool collected from another team.
+    private record Built(Squad team,BlockData data,int when){}
+    private final Map<Block,Built> owners=new HashMap<>(),repairs=new LinkedHashMap<>();
+    private final Map<Squad,LinkedHashSet<Block>> targets=new HashMap<>();
     private final Map<UUID,Missile> missiles=new HashMap<>();
     private final Map<UUID,Guard> guards=new HashMap<>();
     private final Map<UUID,Fighter> explosives=new HashMap<>();
@@ -24,12 +31,12 @@ final class Powers {
         for(Side s:Side.values())for(String mat:List.of("WOOL","TERRACOTTA","STAINED_GLASS"))blocks.add(s.block(mat));
         BLOCKS=Set.copyOf(blocks);
     }
-    Powers(Match game){this.game=game;world=game.world;}
+    Powers(Match game){this.game=game;world=game.world;central=game.plugin.worlds.centers.get(game.map.id());}
     private boolean buildable(Block b) {
         if(b.getWorld()!=world||b.getY()>game.map.ceiling()||b.getY()<game.map.voidY()+3)return false;
         Location pos=b.getLocation().add(.5,.5,.5);
-        if(!game.map.inBounds(pos)||!world.getWorldBorder().isInside(pos))return false;
-        for(Squad t:game.teams.values())if(t.base.safeZone(pos))return false;
+        if(!game.map.inBounds(pos)||!game.insideRing(pos))return false;
+        for(Squad t:game.teams.values())if(t.base.safeZone(pos)||t.base.bed(b))return false;
         for(var p:game.map.diamonds())if(p.horizontal(pos)<1.9 && Math.abs(p.y()-pos.getY())<4)return false;
         for(var p:game.map.emeralds())if(p.horizontal(pos)<1.9 && Math.abs(p.y()-pos.getY())<4)return false;
         return true;
@@ -44,7 +51,7 @@ final class Powers {
     }
     void placed(Block b,Fighter f) {
         water.remove(b);
-        placed.add(b);
+        remember(b,f.team);
         if(b.getType()==Material.TNT||b.getType()==Material.SPONGE) {
             Material mat=b.getType();
             game.plugin.later(()->{
@@ -61,7 +68,7 @@ final class Powers {
         if(b.getType()==Material.OBSIDIAN&&p.getInventory().getItemInMainHand().getType()!=Material.DIAMOND_PICKAXE){
             Ui.bar(p,"§c黑曜石需要钻石镐");return false;
         }
-        placed.remove(b);
+        destroyed(b,game.member(p));
         Material m=b.getType();
         if(Gear.wool(m))Gear.give(p,new ItemStack(m));
         else if(m!=Material.TNT&&m!=Material.SPONGE&&m!=Material.WET_SPONGE&&m!=Material.AIR&&m.isItem())
@@ -78,7 +85,7 @@ final class Powers {
             // a protected area, a water stream or the current construction limit.
             if(!free(next))break;
             next.setType(wool,false);
-            placed.add(next);
+            remember(next,game.member(p).team);
             end=next;count++;
         }
         // All segments are normal player-built wool, including the free ones.
@@ -175,13 +182,13 @@ final class Powers {
             if(free(b))walls.add(b);
         }
         if(walls.size()<34)return false;
-        for(Block b:walls){b.setType(side.block("WOOL"),false);placed.add(b);}
+        for(Block b:walls){b.setType(side.block("WOOL"),false);remember(b,game.teams.get(side));}
         for(int y=0;y<5;y++){
             var back=block.getRelative(door.getOppositeFace(),2).getRelative(0,y,0);
             var b=back.getRelative(door);
             if(!walls.contains(back)||!free(b))continue;
             var data=(Directional)Material.LADDER.createBlockData();
-            data.setFacing(door);b.setBlockData(data,false);placed.add(b);
+            data.setFacing(door);b.setBlockData(data,false);remember(b,game.teams.get(side));
         }
         world.playSound(block.getLocation(),Sound.BLOCK_WOOL_PLACE,1f,.6f);
         return true;
@@ -196,7 +203,7 @@ final class Powers {
             for(int w=-1;w<=1;w++){
                 var b=Math.abs(step.getX())>Math.abs(step.getZ())?center.getRelative(0,0,w):center.getRelative(w,0,0);
                 if(free(b)){
-                    b.setType(owner.team.side.block("WOOL"),false);placed.add(b);
+                    b.setType(owner.team.side.block("WOOL"),false);remember(b,owner.team);
                 }
             }
         }
@@ -240,17 +247,17 @@ final class Powers {
     void blast(Location at,Fighter user,boolean tnt){
         world.spawnParticle(Particle.EXPLOSION_EMITTER,at,1);
         world.playSound(at,Sound.ENTITY_GENERIC_EXPLODE,1.5f,tnt?.8f:1.15f);
-        double radius=tnt?4.15:2.85;
+        double radius=tnt?4.15:2.85*game.rules.fireballBreak;
         var broken=new ArrayList<Block>();
         for(Block b:placed){
             Material type=b.getType();
             if(type==Material.OBSIDIAN||type.name().endsWith("_STAINED_GLASS")||type==Material.TNT)continue;
             if(!tnt && (type==Material.END_STONE||type.name().endsWith("_TERRACOTTA")))continue;
             double range=type==Material.END_STONE?2.1:radius;
-            if(b.getLocation().add(.5,.5,.5).distanceSquared(at)>range*range || shielded(at,b,tnt))continue;
+            if(range<=0||b.getLocation().add(.5,.5,.5).distanceSquared(at)>range*range || shielded(at,b,tnt))continue;
             broken.add(b);
         }
-        for(var b:broken){placed.remove(b);b.setType(Material.AIR,false);}
+        for(var b:broken){destroyed(b,user);b.setType(Material.AIR,false);}
         for(Fighter f:game.roster.values()){
             if(!f.alive()||f!=user&&user.team==f.team)continue;
             Player p=f.online();if(p==null||p.getWorld()!=world)continue;
@@ -265,6 +272,7 @@ final class Powers {
             if(distance<.05)delta.setY(1);
             Vector kb=delta.normalize().multiply((tnt?2.5:2.05)*scale);
             kb.setY(Math.min(1.4,Math.max(.34,Math.abs(kb.getY())*.45+.74*scale)));
+            if(!tnt)kb.multiply(game.rules.fireballPush);
             p.setVelocity(p.getVelocity().multiply(.25).add(kb));
         }
     }
@@ -290,7 +298,100 @@ final class Powers {
         Fighter f=game.member(p);
         return game.canPlay(f)&&f.team!=g.owner.team&&!p.hasPotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY);
     }
+    int pending(Squad t){return (int)repairs.values().stream().filter(x->x.team==t).count();}
+    private boolean inRange(Squad t,Block at){
+        return game.rules.base.withinBridgeRange(Math.hypot(at.getX()-t.base.foot().x(),at.getZ()-t.base.foot().z()));
+    }
+    private Built forget(Block b){
+        for(var set:targets.values())set.remove(b);
+        placed.remove(b);return owners.remove(b);
+    }
+    private void remember(Block b,Squad builder){
+        // A replacement has a fresh owner and age. Never repair over a newer build.
+        forget(b);repairs.remove(b);placed.add(b);
+        Material type=b.getType();
+        if(type==Material.TNT||type==Material.SPONGE||type==Material.WET_SPONGE)return;
+        owners.put(b,new Built(builder,b.getBlockData(),game.age));
+        // Track existing construction as well as blocks placed after the purchase.
+        for(Squad t:game.teams.values()){
+            if(t!=builder&&!t.eliminated&&inRange(t,b))
+                targets.computeIfAbsent(t,ignored->new LinkedHashSet<>()).add(b);
+        }
+    }
+    private void destroyed(Block b,Fighter by){
+        Built old=forget(b);
+        if(old==null||by==null||old.team==by.team||old.team.eliminated)return;
+        if(old.team.facilities.contains(Squad.Facility.BRIDGE)&&inRange(old.team,b))repairs.put(b,old);
+    }
+    private void removeOne(Squad t){
+        var set=targets.get(t);if(set==null)return;
+        while(!set.isEmpty()){
+            Block b=set.getFirst();
+            Built old=owners.get(b);
+            if(old==null||old.team==t||!placed.contains(b)){set.removeFirst();continue;}
+            if(!game.rules.base.removable(old.when,game.age))return;
+            if(b.getType()!=old.data.getMaterial()){forget(b);continue;}
+            // Machine cleanup has no item drop and never queues a repair in an overlapping zone.
+            forget(b);b.setType(Material.AIR,false);t.removedBlocks++;
+            game.world.spawnParticle(Particle.CLOUD,b.getLocation().add(.5,.5,.5),4,.15,.15,.15,.025);
+            return;
+        }
+    }
+    private void restoreOne(Squad t){
+        for(var it=repairs.entrySet().iterator();it.hasNext();){
+            var e=it.next();var b=e.getKey();var old=e.getValue();
+            if(old.team!=t)continue;
+            if(placed.contains(b)||!b.isEmpty()&&!water.contains(b)){it.remove();continue;}
+            if(water.contains(b)||!free(b)||!old.data.isSupported(b))continue;
+            it.remove();b.setBlockData(old.data,false);remember(b,t);t.repairedBlocks++;
+            world.spawnParticle(Particle.HAPPY_VILLAGER,b.getLocation().add(.5,1.03,.5),3,.24,.06,.24);
+            return;
+        }
+    }
+    private void maintain(){
+        for(Squad t:game.teams.values()){
+            if(t.eliminated||!t.facilities.contains(Squad.Facility.BRIDGE)||game.age<t.nextRepair)continue;
+            t.nextRepair=game.age+game.rules.base.repairEvery;
+            removeOne(t);
+            restoreOne(t);
+        }
+    }
+    private static BridgePaths.Cell pos(Block b){
+        return new BridgePaths.Cell(b.getX(),b.getY(),b.getZ());
+    }
+    private boolean center(Block b){return central.inside(b.getX(),b.getZ());}
+    private void cleanCenter(){
+        var floor=new HashMap<BridgePaths.Cell,Side>();
+        for(var e:owners.entrySet()){
+            Block b=e.getKey();
+            if(b.getType()!=e.getValue().data.getMaterial()||!b.getType().isSolid())continue;
+            floor.put(pos(b),e.getValue().team.side);
+        }
+        var keep=new BridgePaths(central,floor,game.map.bases()).preserve();
+        // A scheduled cleanup never awards inventory or queues automatic rebuilding.
+        repairs.keySet().removeIf(this::center);
+        int count=0;
+        for(Block b:new ArrayList<>(placed)){
+            if(!center(b)||keep.contains(pos(b)))continue;
+            var data=forget(b);
+            if(data!=null&&b.getType()!=data.data.getMaterial())continue;
+            if(data==null&&b.getType()!=Material.TNT&&b.getType()!=Material.SPONGE&&b.getType()!=Material.WET_SPONGE)continue;
+            b.setType(Material.AIR,false);count++;
+        }
+        for(var it=water.iterator();it.hasNext();){
+            var b=it.next();
+            if(!center(b))continue;
+            if(b.getType()==Material.WATER){b.setType(Material.AIR,false);count++;}
+            it.remove();
+        }
+        if(count>0)game.say("§b中岛清理 §8· §f移除 "+count+" 格，保留各队已有的通路。");
+    }
     void tick(){
+        if(game.age%CLEAN_TICKS==0)cleanCenter();
+        else if(game.age%CLEAN_TICKS==CLEAN_TICKS-200&&
+            (placed.stream().anyMatch(this::center)||water.stream().anyMatch(this::center)))
+            game.say("§e10 秒后清理中岛及周边 10 格，每队仅保留一条已有通路。");
+        maintain();
         for(var it=missiles.values().iterator();it.hasNext();){
             Missile m=it.next();
             if(game.age>=m.expires||!m.projectile.isValid()||!game.map.inBounds(m.projectile.getLocation())){
@@ -317,6 +418,8 @@ final class Powers {
         if(game.age%100==0){
             water.removeIf(b->b.getType()!=Material.WATER);
             placed.removeIf(b->b.getType().isAir());
+            owners.keySet().retainAll(placed);
+            for(var set:targets.values())set.retainAll(placed);
         }
     }
     void ownerDied(Fighter f) {
@@ -327,6 +430,7 @@ final class Powers {
         for(var g:guards.values())g.mob.remove();
         for(UUID id:explosives.keySet()){Entity e=world.getEntity(id);if(e!=null)e.remove();}
         guards.clear();missiles.clear();explosives.clear();placed.clear();water.clear();
+        owners.clear();repairs.clear();targets.clear();
     }
 }
 

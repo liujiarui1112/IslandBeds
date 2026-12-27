@@ -1,16 +1,16 @@
 # 云岛起床战争 · IslandBeds
 
-**1.0.0** · Minecraft Java 26.2 · Paper · Java 25
+**1.1.0** · Minecraft Java 26.2 · Paper · Java 25
 
 四队起床战争的比赛、基地、商店、队列与结算逻辑。
 
-[查看本版源码](https://github.com/liujiarui1112/IslandBeds/tree/v1.0.0) · [全部版本](https://github.com/liujiarui1112/IslandBeds/releases) · [更新记录](CHANGELOG.md)
+[查看本版源码](https://github.com/liujiarui1112/IslandBeds/tree/v1.1.0) · [全部版本](https://github.com/liujiarui1112/IslandBeds/releases) · [更新记录](CHANGELOG.md)
 
 > **仅发布源码**　公开版只提供代码和开发说明，不分发地图、场地清单或成品 JAR。
 
 ## 本版内容
 
-四队起床战争，包含比赛世界生成、组队、商店和胜负结算。
+扩展灵能复活、记忆挑战、基地经营与快速搭路。
 
 ## 场地接口
 

@@ -11,7 +11,7 @@ final class Shop {
     private static final int[] CELLS={19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
     private static final String[] UPGRADES={"sharp","protection","haste","forge","heal"};
     private static final String[] NAMES={"锋利武器","盔甲强化","急迫","基地熔炉","治愈池"};
-    private static final String[] ABOUT={"全队剑和斧获得锋利 I","全队盔甲获得更高保护等级","全队提高挖掘速度","提高铁金产量，III 级起还产绿宝石","在自家基地持续回复生命"};
+    private static final String[] ABOUT={"全队剑和斧获得锋利 I","全队盔甲获得更高保护等级","全队提高挖掘速度","II 级产钻，III 级起还产绿宝石","在自家基地持续回复生命"};
     private static final Material[] ICON={Material.IRON_SWORD,Material.IRON_CHESTPLATE,Material.GOLDEN_PICKAXE,Material.FURNACE,Material.BEACON};
     static final class Menu implements InventoryHolder {
         final UUID id;
@@ -83,7 +83,43 @@ final class Shop {
     private int level(Squad t,int i){return switch(i){case 0->t.sharp;case 1->t.protection;case 2->t.haste;case 3->t.forge;default->t.heal;};}
     private void teamMenu(Menu v,Player p,Fighter f) {
         Squad t=f.team;int cash=Gear.count(p,Material.DIAMOND);
-        v.slot(4,Ui.icon(t.side.block("BED"),t.side.name+" §f团队升级","§7钻石购买，全队本局共享","§7在任意基地都可升级自己的队伍"),null);
+        var cfg=v.game.rules.base;
+        v.slot(1,Ui.icon(t.side.block("BED"),t.side.name+" §f"+(t.bed.standing()?t.bed.display(v.game.age):"§c床已消失"),
+            "§7每次拆床扣 1 心，保护 "+cfg.shield/20+" 秒",
+            "§7钻石岛矿点潜行 "+cfg.repair/20+" 秒后回出生点",
+            !t.bed.standing()?"§c不能复活已消失的床":t.bed.repaired()?"§7维修机会已使用":f.parcel?"§e已取得维修件，带回出生点":"§a本局可维修 1 次"),null);
+        for(var type:Squad.Facility.values()){
+            int price=catalog.facilities.get(type);
+            boolean owned=t.facilities.contains(type);
+            List<String> lines=new ArrayList<>();
+            lines.add("§7本局全队共享   §8·   §b"+price+" 颗钻石");
+            switch(type){
+                case ASSISTANT -> {
+                    lines.add("§7每 "+cfg.storeEvery/20+" 秒将基地矿点 "+cfg.percent+"% 的资源存入队伍箱");
+                    lines.add("§7收铁、金和升级后的钻石、绿宝石");
+                    lines.add("§7每页 54 格，满页自动扩容，按 F 翻页");
+                    if(owned)lines.add("§f库存 "+Bases.stock(t,Material.IRON_INGOT)+" 铁 / "+Bases.stock(t,Material.GOLD_INGOT)+" 金");
+                }
+                case BRIDGE -> {
+                    lines.add("§7距床 "+cfg.minRadius+"～"+cfg.radius+" 格，每 "+cfg.repairEvery/20+" 秒同时处理");
+                    lines.add("§7清 1 格放满 "+cfg.enemyAge/20+" 秒的敌方建筑");
+                    lines.add("§7补 1 格敌人拆毁的己方建筑，自己拆不补");
+                    if(owned)lines.add("§f已清 "+t.removedBlocks+" 格 / 已补 "+t.repairedBlocks+" 格");
+                }
+                case RECALL -> {
+                    lines.add("§7全队各获 §b回城星 §8· §7手持右键使用");
+                    lines.add("§e背包满时会替换数量最少的一格羊毛");
+                    lines.add("§7脱战 "+cfg.combat/20+" 秒后站定 "+cfg.channel/20+" 秒传送");
+                    lines.add("§7个人冷却 "+cfg.cooldown/20+" 秒，没床后停用");
+                }
+            }
+            lines.add(type==Squad.Facility.RECALL&&!t.bed.standing()?"§c床已消失，无法使用":
+                owned?"§a✓ 已启用":price>cash?"§c还差 "+(price-cash)+" 颗钻石":"§e点击建造");
+            var icon=Ui.icon(type.icon,(owned?"§a":"§b")+type.title,lines.toArray(String[]::new));
+            if(owned)icon.editMeta(meta->meta.setEnchantmentGlintOverride(true));
+            v.slot(3+type.ordinal(),icon,"facility:"+type);
+        }
+        v.slot(7,Ui.icon(Material.WRITABLE_BOOK,"§a基地经营","§7本行三项设施可全部购买","§7全队共享，阵亡不丢失","§e/bw base §7查看状态"),null);
         for(int i=0;i<5;i++){
             var costs=catalog.upgrades.get(UPGRADES[i]);int current=level(t,i);
             List<String> lore=new ArrayList<>();
@@ -93,7 +129,8 @@ final class Shop {
                 if(i==3) {
                     var r=v.game.rules;
                     extra=" §8· §7铁金 ×"+compact((double)r.speeds[l+1]/r.speeds[0]);
-                    if(l>=2)extra+=" §a+绿宝石";
+                    if(l>=1)extra+=" §b钻 "+(r.forgeDiamond[l-1]/20)+"s";
+                    if(l>=2)extra+=" §a绿 "+compact(r.forgeEmerald[l-2]*Rules.UNIT/(20.0*r.emeraldSpeed))+"s";
                 }
                 lore.add((l<current?"§a✓ ":l==current?"§e➜ ":"§8· ")+Rules.ROMAN[l]+"   "+costs.get(l)+" 钻石"+extra);
             }
@@ -132,6 +169,7 @@ final class Shop {
                 }else buy(p,f,part[1]);
             }
             case "up" -> upgrade(v.game,p,f,Integer.parseInt(part[1]));
+            case "facility" -> build(v.game,p,f,Squad.Facility.valueOf(part[1]));
             case "trap" -> trap(v.game,p,f,Squad.Trap.valueOf(part[1]));
         }
         draw(v,p,f);
@@ -161,6 +199,20 @@ final class Shop {
     private boolean pay(Player p,int diamonds){
         if(Gear.charge(p,Material.DIAMOND,diamonds))return true;
         Ui.fail(p,"还差 "+(diamonds-Gear.count(p,Material.DIAMOND))+" 颗钻石");return false;
+    }
+    private void build(Match g,Player p,Fighter f,Squad.Facility type){
+        Squad t=f.team;
+        if(t.facilities.contains(type)){Ui.fail(p,"本队已建造"+type.title);return;}
+        if(type==Squad.Facility.RECALL&&!t.bed.standing()){Ui.fail(p,"床已消失，无法建造回城台");return;}
+        if(!pay(p,catalog.facilities.get(type)))return;
+        g.teamMessage(t,"§a"+p.getName()+" §f建成了 §b"+type.title+" §8· §f全队共享");
+        g.bases.install(t,type);
+        g.forPlayers(to->{
+            if(g.member(to).team!=t)return;
+            Ui.sound(to,Sound.ENTITY_PLAYER_LEVELUP,1.2f);g.panel(to);
+            if(to!=p&&to.getOpenInventory().getTopInventory().getHolder() instanceof Menu other&&other.team&&other.game==g)
+                draw(other,to,g.member(to));
+        });
     }
     void upgrade(Match g,Player p,Fighter f,int i){
         Squad t=f.team;int stage=level(t,i);

@@ -43,6 +43,18 @@ final class Template extends ChunkGenerator {
         }
         chunks=Map.copyOf(packed);
     }
+    CenterZone center(Field map){
+        var zone=new CenterZone(map.id());
+        boolean[] solid=new boolean[palette.length];
+        for(int i=0;i<solid.length;i++)solid[i]=palette[i].getMaterial().isSolid();
+        for(var e:chunks.entrySet()){
+            int x=(e.getKey()>>16)*16,z=(short)(int)e.getKey()*16;
+            for(int v:e.getValue())if((v>>>24)<y-3)
+                zone.sample(x+((v>>>16)&15),v>>>24,z+((v>>>20)&15),solid[v&65535]);
+        }
+        zone.finish(map.emeralds(),10);
+        return zone;
+    }
     private static int key(int x,int z){return x<<16|(z&65535);}
     @Override public void generateNoise(WorldInfo info,Random random,int x,int z,ChunkData out) {
         if(Math.abs(x)>32||Math.abs(z)>32)return;
