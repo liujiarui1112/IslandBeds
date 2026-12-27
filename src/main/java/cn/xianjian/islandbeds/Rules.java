@@ -16,7 +16,7 @@ final class Rules {
     final int iron, gold, ironCap, goldCap, diamondCap, emeraldCap, forgeCap, forgeDiamondCap;
     final int[] diamond, emerald, forgeEmerald, forgeDiamond, events;
     final long[] speeds;
-    final double multiplier, emeraldMultiplier, fireballPush, fireballBreak;
+    final double multiplier, emeraldMultiplier, fireballPush, fireballBreak, golemDamage;
     final long emeraldSpeed;
     final Set<String> allowed;
     final List<String> rotation;
@@ -30,6 +30,9 @@ final class Rules {
         fireballBreak=cfg.getDouble("fireball.break-radius",.60);
         if(!(fireballPush>=0&&fireballPush<=3&&fireballBreak>=0&&fireballBreak<=3))
             throw new IllegalArgumentException("烈焰弹系数须在 0 至 3 之间");
+        golemDamage=cfg.getDouble("golem.damage-multiplier",.75);
+        if(!(golemDamage>=0&&golemDamage<=3))
+            throw new IllegalArgumentException("铁傀儡伤害系数须在 0 至 3 之间");
         autoLobby = cfg.getBoolean("lobby-on-join");
         bridgeDefault=cfg.getBoolean("quick-bridge.default-enabled",false);
         bridgeExtra=cfg.getInt("quick-bridge.extra-blocks",5);
@@ -110,10 +113,13 @@ final class Rules {
         return (s/60)+":"+(s%60<10?"0":"")+(s%60);
     }
 
-    /** Use different colours for the first four slots, then keep all teams within one player. */
-    static <T> Map<T,Integer> distribute(Collection<T> players, RandomGenerator rng) {
+    static void checkRoster(Collection<?> players){
         if(players.size()<MIN || players.size()>CAP || new HashSet<>(players).size()!=players.size())
             throw new IllegalArgumentException("需要 "+MIN+"～"+CAP+" 名不同玩家");
+    }
+    /** One player per team or an entire lobby with no history. */
+    static <T> Map<T,Integer> distribute(Collection<T> players, RandomGenerator rng) {
+        checkRoster(players);
         ArrayList<T> order = new ArrayList<>(players);
         Collections.shuffle(order,rng);
         List<Integer> sides = new ArrayList<>(List.of(0,1,2,3));

@@ -208,6 +208,7 @@ public final class IslandBeds extends JavaPlugin {
         sender.sendMessage(Ui.c("§e/bw §7或 §e/bw lobby §7退出并回大厅   §e/bw rejoin §7重连   §e/bw stats §7查看战绩"));
         sender.sendMessage(Ui.c("§e/bw ready §7准备    §e/bw maps §7轮换地图    §e/bw rates §7产速   §e/bw status §7对局状态"));
         sender.sendMessage(Ui.c("§e/bw base §7设施与维修    §b回城星 §7手持右键回到出生点"));
+        sender.sendMessage(Ui.c("§e/bw task §7重开基地任务   §7在自家团队村民处领取任务"));
         sender.sendMessage(Ui.c("§e/bw voice §7语音设置。本队不限距离，无床阵亡后还能与同局阵亡者互听。"));
         sender.sendMessage(Ui.c("§e/bw puzzle §7返回阵亡记忆赛   §e/bw soul §7亡灵交易所"));
         sender.sendMessage(Ui.c("§e/bw duel §7亡灵决斗    §e/bw duel leave §7仅退出决斗"));
@@ -304,6 +305,11 @@ public final class IslandBeds extends JavaPlugin {
                 else if(g.spirits.playing(g.member(p)))g.spirits.open(p,g.member(p),true);
                 else g.spirits.enter(p,g.member(p));
             }
+            case "task" -> {
+                Match g=match(p);
+                if(g==null||!g.canPlay(g.member(p)))Ui.say(p,"§7存活的参赛玩家可以在己方主岛做任务。");
+                else g.tasks.resume(p);
+            }
             case "base" -> {
                 Match g=match(p);
                 if(g==null||g.phase!=Match.Phase.RUNNING||g.member(p)==null){Ui.say(p,"§7请在对局中使用。");return true;}
@@ -319,7 +325,7 @@ public final class IslandBeds extends JavaPlugin {
     }
     @Override public List<String> onTabComplete(CommandSender sender,Command cmd,String alias,String[] args) {
         boolean admin=sender.hasPermission(ADMIN);
-        var ops=new ArrayList<>(List.of("lobby","join","leave","ready","voice","rejoin","maps","status","rates","stats","base","puzzle","soul","duel","help"));
+        var ops=new ArrayList<>(List.of("lobby","join","leave","ready","voice","rejoin","maps","status","rates","stats","base","task","puzzle","soul","duel","help"));
         if(admin)ops.addAll(List.of("setnpc","setlobby","admin","next","start","stop"));
         if(sender.hasPermission(ADMIN)&&args.length>1&&args[0].equals("admin")){
             var options=args.length==2?List.of("npc","lobby"):args.length==3?List.of("set","show","remove"):List.<String>of();

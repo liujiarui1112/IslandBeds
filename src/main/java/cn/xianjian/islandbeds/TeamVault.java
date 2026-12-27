@@ -11,6 +11,8 @@ final class TeamVault {
     static final int SIZE=54, GROUP=45;
     final Side side;
     final List<Inventory> pages=new ArrayList<>();
+    private record Transfer(Inventory page,Honours owner,int[] before){}
+    private Transfer pending;
     TeamVault(Side side){this.side=side;append();}
     private Inventory append(){
         int n=pages.size()+1;
@@ -19,11 +21,39 @@ final class TeamVault {
         return inv;
     }
     boolean owns(Inventory inventory){return pages.contains(inventory);}
+    private static int[] contents(Inventory page){
+        int[] totals=new int[Honours.KINDS];
+        for(var item:page.getStorageContents()){
+            if(Ui.empty(item))continue;
+            int i=Honours.resource(item.getType());
+            if(i>=0&&Ui.kind(item).isEmpty())totals[i]+=item.getAmount();
+        }
+        return totals;
+    }
+    // Bukkit dispatches the click before committing it. Resolve the previous operation before
+    // another viewer, page or automatic delivery can touch the vault, even in the same tick.
+    void observe(Inventory page,Honours owner){
+        if(!owns(page))return;
+        settle();
+        pending=new Transfer(page,owner,contents(page));
+    }
+    void settle(){
+        var change=pending;
+        if(change==null)return;
+        pending=null;
+        var after=contents(change.page);
+        for(int i=0;i<after.length;i++)change.owner.transfer(i,after[i]-change.before[i]);
+    }
+    void receiveParcel(ItemStack stack,Fighter sender){
+        deposit(stack);
+        if(Ui.kind(stack).isEmpty())sender.honours.transfer(Honours.resource(stack.getType()),stack.getAmount());
+    }
     void expandIfFull(){
         if(pages.getLast().firstEmpty()<0)append();
     }
     // No buttons occupy storage cells. Existing stacks across all pages are filled before growing.
     void deposit(ItemStack stack){
+        settle();
         ItemStack rest=stack.clone();
         if(Ui.empty(rest))return;
         for(Inventory page:pages){

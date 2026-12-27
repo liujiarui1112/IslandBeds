@@ -7,12 +7,15 @@ import java.util.*;
 final class CenterZone {
     private static final int R=128,W=2*R+1;
     private final BitSet core=new BitSet(W*W),zone=new BitSet(W*W),land=new BitSet(W*W);
+    private final int[] outward=new int[W*W+1];
+    private int limit;
     private final Map<Integer,BitSet> solids=new HashMap<>();
     private final Map<Integer,BitSet> occupied=new HashMap<>();
     final String name;
     CenterZone(String name){this.name=name;}
+    static boolean valid(int x,int z){return x>=-R&&x<=R&&z>=-R&&z<=R;}
     static int index(int x,int z){
-        if(x< -R||x>R||z< -R||z>R)return W*W;
+        if(!valid(x,z))return W*W;
         return (x+R)*W+z+R;
     }
     void sample(int x,int y,int z,boolean solid){
@@ -51,10 +54,14 @@ final class CenterZone {
                 if(land.get(n)&&!core.get(n)){core.set(n);todo.addLast(n);}
             }
         }
+        Arrays.fill(outward,Integer.MAX_VALUE);limit=margin*margin;
         for(int k=core.nextSetBit(0);k>=0;k=core.nextSetBit(k+1)){
             int x=k/W-R,z=k%W-R;
             for(int dx=-margin;dx<=margin;dx++)for(int dz=-margin;dz<=margin;dz++)
-                if(dx*dx+dz*dz<=margin*margin)zone.set(index(x+dx,z+dz));
+                if(dx*dx+dz*dz<=limit){
+                    int col=index(x+dx,z+dz);
+                    zone.set(col);outward[col]=Math.min(outward[col],dx*dx+dz*dz);
+                }
         }
         zone.clear(W*W);
         for(var entry:solids.entrySet()){
@@ -66,6 +73,8 @@ final class CenterZone {
     }
     boolean inside(int x,int z){return zone.get(index(x,z));}
     boolean middle(int x,int z){return core.get(index(x,z));}
+    int distanceSquared(int x,int z){return outward[index(x,z)];}
+    boolean edge(int x,int z){return distanceSquared(x,z)==limit;}
     boolean occupied(int x,int y,int z){
         var f=occupied.get(index(x,z));return f!=null&&y>=0&&f.get(y);
     }

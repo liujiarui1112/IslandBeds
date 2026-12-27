@@ -16,6 +16,7 @@ final class Powers {
     private final Match game;
     private final World world;
     private final CenterZone central;
+    final Turrets turrets;
     static final int CLEAN_TICKS=120*20;
     final Set<Block> placed=new HashSet<>(), water=new HashSet<>();
     // Ownership follows the actual builder, including wool collected from another team.
@@ -31,9 +32,13 @@ final class Powers {
         for(Side s:Side.values())for(String mat:List.of("WOOL","TERRACOTTA","STAINED_GLASS"))blocks.add(s.block(mat));
         BLOCKS=Set.copyOf(blocks);
     }
-    Powers(Match game){this.game=game;world=game.world;central=game.plugin.worlds.centers.get(game.map.id());}
-    private boolean buildable(Block b) {
-        if(b.getWorld()!=world||b.getY()>game.map.ceiling()||b.getY()<game.map.voidY()+3)return false;
+    Powers(Match game){
+        this.game=game;world=game.world;central=game.plugin.worlds.centers.get(game.map.id());
+        turrets=new Turrets(game);
+    }
+    boolean buildable(Block b) {
+        if(game.fun.masks.at(b))return false;
+        if(b.getWorld()!=world||b.getY()>game.map.ceiling()||b.getY()<game.map.voidY()+3||turrets.occupies(b))return false;
         Location pos=b.getLocation().add(.5,.5,.5);
         if(!game.map.inBounds(pos)||!game.insideRing(pos))return false;
         for(Squad t:game.teams.values())if(t.base.safeZone(pos)||t.base.bed(b))return false;
@@ -116,7 +121,7 @@ final class Powers {
         world.playSound(at,Sound.BLOCK_SPONGE_ABSORB,1f,1.2f);
         world.spawnParticle(Particle.CLOUD,at,20,1,.4,1,.04);
     }
-    private static void use(Player p){
+    static void use(Player p){
         var s=p.getInventory().getItemInMainHand();
         if(s.getAmount()<=1)p.getInventory().setItemInMainHand(null);
         else {s.setAmount(s.getAmount()-1);p.getInventory().setItemInMainHand(s);}
@@ -159,12 +164,16 @@ final class Powers {
                     use(p);f.guardUntil=game.age+10;
                 }
             }
+            case "safety-rope","crazy-pig","courier","wool-mask","double" -> {
+                if(game.fun.use(p,f,id))use(p);
+            }
+            case "defense-turret" -> {if(turrets.place(p,f,clicked,face))use(p);}
             case "tracker" -> game.track(p,f,true);
             default -> {return false;}
         }
         return true;
     }
-    private boolean free(Block b) {
+    boolean free(Block b) {
         if(!b.isEmpty()||!buildable(b))return false;
         for(Player p:world.getNearbyPlayers(b.getLocation().add(.5,.5,.5),1.5)){
             if(game.canPlay(game.member(p))&&p.getBoundingBox().overlaps(new org.bukkit.util.BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1)))return false;
@@ -267,6 +276,7 @@ final class Powers {
     void blast(Location at,Fighter user,boolean tnt){
         world.spawnParticle(Particle.EXPLOSION_EMITTER,at,1);
         world.playSound(at,Sound.ENTITY_GENERIC_EXPLODE,1.5f,tnt?.8f:1.15f);
+        game.fun.copies.blast(user,at,tnt?6.1:5.45);
         double radius=tnt?4.15:2.85*game.rules.fireballBreak;
         var broken=new ArrayList<Block>();
         for(Block b:placed){
@@ -307,6 +317,16 @@ final class Powers {
         if(max!=null){max.setBaseValue(large?36:8);m.setHealth(max.getValue());}
         guards.put(m.getUniqueId(),new Guard(m,owner,game.age+(large?1200:300)));
     }
+    boolean executeGuard(Entity target,Fighter attacker){
+        Guard guard=guards.get(target.getUniqueId());
+        if(guard==null||guard.owner.team==attacker.team||!guard.mob.isValid()||guard.mob.isDead())return false;
+        guards.remove(target.getUniqueId());
+        guard.mob.remove();
+        game.bases.inCombat(attacker);
+        attacker.shieldUntil=0;
+        if(attacker.hidden)Gear.reveal(game,attacker);
+        return true;
+    }
     Fighter owner(Entity e) {
         if(e instanceof Player p)return game.member(p);
         if(e instanceof Projectile pr && pr.getShooter() instanceof Player p)return game.member(p);
@@ -332,7 +352,7 @@ final class Powers {
         owners.put(b,new Built(builder,b.getBlockData(),game.age));
         // Track existing construction as well as blocks placed after the purchase.
         for(Squad t:game.teams.values()){
-            if(t!=builder&&!t.eliminated&&game.rules.base.inEnemyRange(t.base,b.getX(),b.getZ()))
+            if(t!=builder&&!t.eliminated&&game.rules.base.inEngineerRange(t.base,b.getX(),b.getZ()))
                 targets.computeIfAbsent(t,ignored->new LinkedHashSet<>()).add(b);
         }
     }
@@ -340,7 +360,7 @@ final class Powers {
         Built old=forget(b);
         if(old==null||by==null||old.team==by.team||old.team.eliminated)return;
         if(old.team.facilities.contains(Squad.Facility.BRIDGE)
-            &&game.rules.base.inRepairRange(old.team.base,b.getX(),b.getY(),b.getZ()))repairs.put(b,old);
+            &&game.rules.base.inEngineerRange(old.team.base,b.getX(),b.getZ()))repairs.put(b,old);
     }
     private void removeOne(Squad t){
         var set=targets.get(t);if(set==null)return;
@@ -357,15 +377,22 @@ final class Powers {
         }
     }
     private void restoreOne(Squad t){
+        Block best=null;long nearest=Long.MAX_VALUE;
+        // Insertion order breaks ties. A player or a mask in a closer spot
+        // postpones that cell, without blocking all other repairs.
         for(var it=repairs.entrySet().iterator();it.hasNext();){
             var e=it.next();var b=e.getKey();var old=e.getValue();
-            if(old.team!=t)continue;
+            if(old.team!=t||game.fun.masks.at(b))continue;
+            long distance=BaseSettings.repairPriority(t.base,b.getX(),b.getY(),b.getZ());
+            if(distance>=nearest)continue;
             if(placed.contains(b)||!b.isEmpty()&&!water.contains(b)){it.remove();continue;}
             if(water.contains(b)||!free(b)||!old.data.isSupported(b))continue;
-            it.remove();b.setBlockData(old.data,false);remember(b,t);t.repairedBlocks++;
-            world.spawnParticle(Particle.HAPPY_VILLAGER,b.getLocation().add(.5,1.03,.5),3,.24,.06,.24);
-            return;
+            best=b;nearest=distance;
         }
+        if(best==null)return;
+        Built old=repairs.remove(best);
+        best.setBlockData(old.data,false);remember(best,t);t.repairedBlocks++;
+        world.spawnParticle(Particle.HAPPY_VILLAGER,best.getLocation().add(.5,1.03,.5),3,.24,.06,.24);
     }
     private void maintain(){
         for(Squad t:game.teams.values()){
@@ -389,10 +416,15 @@ final class Powers {
         for(var e:owners.entrySet()){
             Block b=e.getKey();
             if(b.getType()!=e.getValue().data.getMaterial()||!b.getType().isSolid())continue;
-            floor.put(pos(b),e.getValue().team.side);
+            floor.put(pos(b),switch(b.getType()){
+                case RED_WOOL -> Side.R;
+                case BLUE_WOOL -> Side.B;
+                case LIME_WOOL -> Side.G;
+                case YELLOW_WOOL -> Side.Y;
+                default -> null;
+            });
         }
-        var homes=game.teams.values().stream().filter(t->t.starters>0&&!t.eliminated).map(t->t.base).toList();
-        var keep=new BridgePaths(central,floor,homes).preserve();
+        var keep=new BridgePaths(central,floor).preserve();
         // A scheduled cleanup never awards inventory or queues automatic rebuilding.
         repairs.keySet().removeIf(this::center);
         int count=0;
@@ -409,13 +441,15 @@ final class Powers {
             if(b.getType()==Material.WATER){b.setType(Material.AIR,false);count++;}
             it.remove();
         }
-        if(count>0)game.say("§b中岛清理 §8· §f移除 "+count+" 格，每队最多保留 3 条已接通的单格路。");
+        if(count>0)game.say("§b中岛清理 §8· §f移除 "+count+" 格，按中岛桥头羊毛颜色，每色最多保留 3 条单格路。");
     }
     void tick(){
+        turrets.tick();
+        if(game.phase!=Match.Phase.RUNNING)return;
         if(game.age%CLEAN_TICKS==0)cleanCenter();
         else if(game.age%CLEAN_TICKS==CLEAN_TICKS-200&&
             (placed.stream().anyMatch(this::center)||water.stream().anyMatch(this::center)))
-            game.say("§e10 秒后清理中岛及周边 10 格，每队最多保留 3 条从出生岛接通中岛的单格路。");
+            game.say("§e10 秒后清理中岛及周边 10 格，从中岛向外每色最多留 3 条单格路，长桥优先。");
         maintain();
         // A hit removes the current missile, and a final kill can end the match.
         if(!missiles.isEmpty())for(Missile m:List.copyOf(missiles.values())){
@@ -456,6 +490,7 @@ final class Powers {
         for(EnderPearl e:world.getEntitiesByClass(EnderPearl.class))if(e.getShooter() instanceof Player p&&p.getUniqueId().equals(f.id))e.remove();
     }
     void clear(){
+        turrets.clear();
         for(var m:missiles.values())m.projectile.remove();
         for(var g:guards.values())g.mob.remove();
         for(UUID id:explosives.keySet()){Entity e=world.getEntity(id);if(e!=null)e.remove();}
@@ -463,4 +498,3 @@ final class Powers {
         owners.clear();repairs.clear();targets.clear();
     }
 }
-

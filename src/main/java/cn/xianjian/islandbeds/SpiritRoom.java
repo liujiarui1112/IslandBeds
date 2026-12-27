@@ -169,7 +169,7 @@ final class SpiritRoom {
         if(color>=0)palette=color;
         paint(i,color);inventory(p);Ui.sound(p,Sound.BLOCK_WOOL_PLACE,1.15f+.08f*color);
         if(round.solved()){
-            f.team.energy++;
+            f.earnEnergy();
             game.teamMessage(f.team,"§d"+f.name+" §a复原成功 §d+1 灵能 §8· §f本队共有 "+f.team.energy+" 点");
             Ui.sound(p,Sound.ENTITY_PLAYER_LEVELUP,1.55f);
             Ui.bar(p,"§a全部正确 §8· §d+1 灵能");

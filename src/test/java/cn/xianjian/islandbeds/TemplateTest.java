@@ -93,6 +93,49 @@ final class TemplateTest {
     @Test void hostLobbyIsNotPackaged(){
         assertNull(getClass().getResource("/maps/lobby-v1.ibm"));
     }
+    @Test void allTwentyFourHomeIslandsExcludeOtherTeamsAndNeutralIslands() throws IOException {
+        Field[] maps;
+        try(var reader=new InputStreamReader(resource("arenas.json"),StandardCharsets.UTF_8)){
+            maps=new Gson().fromJson(reader,Field[].class);
+        }
+        int checked=0;
+        for(var map:maps){
+            var terrain=new CenterZone(map.id());
+            // Include even non-solid decorations to test the widest possible connection.
+            var cells=read(map.id()).keySet();
+            for(var cell:cells)if(cell.y()<map.waitingY()-3)
+                terrain.sample(cell.x(),cell.y(),cell.z(),true);
+            var homes=new HomeIslands(map,terrain);
+            for(var team:map.bases()){
+                Side color=team.color();
+                String key=map.id()+" "+color;
+                for(var other:map.bases()){
+                    for(var point:List.of(other.foot(),other.head(),other.spawn())){
+                        var floor=pos(point).above(-1);
+                        assertEquals(team==other,homes.contains(color,floor.x(),floor.y(),floor.z()),key+" "+floor);
+                        assertEquals(team==other,homes.nearIsland(color,floor.x(),floor.z()),key+" task zone");
+                    }
+                }
+                for(var island:List.of(map.diamonds(),map.emeralds()))for(var p:island){
+                    for(int y=0;y<map.waitingY();y++)
+                        assertFalse(homes.contains(color,p.x(),y,p.z()),key+" "+p);
+                }
+                var bed=team.foot();
+                // From a true extremum no other block can be nearer than this column.
+                for(int dx:new int[]{-1,0,1})for(int dz:new int[]{-1,0,1}){
+                    if(Math.abs(dx)+Math.abs(dz)!=1)continue;
+                    var edge=cells.stream().filter(p->homes.contains(color,p.x(),p.y(),p.z()))
+                        .max(Comparator.comparingInt(p->p.x()*dx+p.z()*dz)).orElseThrow();
+                    assertTrue(homes.nearIsland(color,edge.x()+9*dx,edge.z()+9*dz),key);
+                    assertFalse(homes.nearIsland(color,edge.x()+10*dx,edge.z()+10*dz),key);
+                }
+                assertFalse(homes.contains(color,bed.x(),-1,bed.z()),key);
+                assertFalse(homes.contains(color,bed.x(),map.waitingY(),bed.z()),key);
+                checked++;
+            }
+        }
+        assertEquals(24,checked);
+    }
     @Test void everyTeamAndResourceMatchesTerrain() throws Exception{
         Field[] maps;
         try(var reader=new InputStreamReader(resource("arenas.json"),StandardCharsets.UTF_8)){

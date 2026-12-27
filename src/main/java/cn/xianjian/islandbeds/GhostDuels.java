@@ -163,7 +163,7 @@ final class GhostDuels {
         bout.b.player.setVisibleByDefault(bout.b.visible);
         if(game.phase!=Match.Phase.RUNNING)return;
         boolean score=winner!=null&&valid(winner)&&!winner.f.team.eliminated;
-        if(score)winner.f.team.energy++;
+        if(score)winner.f.earnEnergy();
         for(var e:List.of(bout.a,bout.b)){
             if(e.f==departing||!valid(e))continue;
             Player p=e.player;

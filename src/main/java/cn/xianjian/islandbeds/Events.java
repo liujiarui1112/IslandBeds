@@ -84,9 +84,21 @@ final class Events implements Listener {
             });
         });
     }
+    @EventHandler public void finishTick(com.destroystokyo.paper.event.server.ServerTickEndEvent e){
+        for(Match g:plugin.games){
+            g.fun.masks.finishTick();
+            for(var t:g.teams.values())t.vault.settle();
+        }
+    }
+    @EventHandler public void input(PlayerInputEvent e){
+        if(!WoolMasks.moving(e.getInput()))return;
+        var p=e.getPlayer();var g=game(p);
+        if(g!=null)g.fun.masks.end(g.member(p),"移动解除了伪装");
+    }
     @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e){
         Player p=e.getPlayer();if(!managed(p.getWorld())||e instanceof PlayerTeleportEvent)return;
         Match m=game(p);var dest=e.getTo();
+        if(m!=null&&e.hasChangedPosition())m.fun.masks.move(m.member(p),e);
         if(m!=null&&m.spirits.duels.move(e,m.member(p)))return;
         if(m!=null&&m.spirits.playing(m.member(p))){
             if(e.hasChangedPosition()){
@@ -128,6 +140,8 @@ final class Events implements Listener {
         Match g=game(p);
         if(g!=null&&g.spirits.rightClick(p,g.member(p)))return;
         String kind=Ui.kind(e.getRightClicked());
+        if(g!=null&&kind.equals("delivery")){g.fun.courier.flights.interact(p,e.getRightClicked());return;}
+        if(g!=null&&active(p)&&!kind.equals("items")&&!kind.equals("upgrades")&&g.tasks.use(p))return;
         if(!Set.of("items","upgrades").contains(kind))return;
         if(e.getRightClicked()==null||p.getLocation().distanceSquared(e.getRightClicked().getLocation())>32)return;
         if(active(p))plugin.shop.open(game(p),p,kind.equals("upgrades"));
@@ -138,7 +152,52 @@ final class Events implements Listener {
         Player p=e.getPlayer();if(!managed(p.getWorld()))return;
         Match g=game(p);
         if(g!=null&&e.getAttacked() instanceof Player opponent&&g.spirits.duels.canHit(p,opponent))return;
-        if(!active(p)||e.getAttacked() instanceof Player other&&!active(other))e.setCancelled(true);
+        if(!active(p)||e.getAttacked() instanceof Player other&&!active(other)){e.setCancelled(true);return;}
+        if(TaskKit.loan(p.getInventory().getItemInMainHand())){e.setCancelled(true);return;}
+        Entity target=e.getAttacked();
+        g.fun.attack(g.member(p));
+        if("double".equals(Ui.kind(target))){
+            e.setCancelled(true);
+            if(inReach(p,target)&&g.fun.copies.strike(target,g.member(p)))p.resetCooldown();
+            return;
+        }
+        boolean turret=(target instanceof CopperGolem||target instanceof Interaction)&&"turret".equals(Ui.kind(target));
+        boolean axe=Gear.executionAxe(p.getInventory().getItemInMainHand());
+        if(!turret&&!axe)return;
+        // Interaction consumes its vanilla attack before Paper raises this event.
+        if(!turret&&(e.isCancelled()||!e.willAttack()))return;
+        e.setCancelled(true);
+        if(!target.isValid()||target.getWorld()!=g.world||!inReach(p,target))return;
+        Fighter f=g.member(p);
+        if(turret){
+            if(!g.powers.turrets.attack(p,f,target,axe))return;
+        }else if(target instanceof Player other){
+            Fighter victim=g.member(other);
+            if(!g.canPlay(victim)||victim.team==f.team)return;
+            if(victim.protectedNow(g.age)){Ui.fail(p,"对方有重生保护，未消耗秒人斧");return;}
+            useExecutionAxe(p);
+            g.hit(victim,f);
+            g.death(victim,f,false,"被秒人斧击败");
+            return;
+        }else if(!g.powers.executeGuard(target,f))return;
+        if(axe)useExecutionAxe(p);
+        else p.resetCooldown();
+    }
+    private static boolean inReach(Player p,Entity target){
+        var eye=p.getEyeLocation();
+        var box=target.getBoundingBox();
+        var reach=p.getAttribute(org.bukkit.attribute.Attribute.ENTITY_INTERACTION_RANGE);
+        double limit=reach==null?3:reach.getValue();
+        double dx=eye.getX()-Math.clamp(eye.getX(),box.getMinX(),box.getMaxX());
+        double dy=eye.getY()-Math.clamp(eye.getY(),box.getMinY(),box.getMaxY());
+        double dz=eye.getZ()-Math.clamp(eye.getZ(),box.getMinZ(),box.getMaxZ());
+        return dx*dx+dy*dy+dz*dz<=limit*limit&&p.hasLineOfSight(target);
+    }
+    private static void useExecutionAxe(Player p){
+        p.getInventory().setItemInMainHand(null);
+        p.resetCooldown();
+        p.getWorld().playSound(p.getLocation(),Sound.ENTITY_ITEM_BREAK,.78f,.92f);
+        p.getWorld().spawnParticle(Particle.CRIT,p.getEyeLocation(),8,.22,.15,.22,.12);
     }
     // Suppress body pushing only. Disabling collidability also makes live players
     // invisible to Paper's native projectile hit test.
@@ -155,9 +214,11 @@ final class Events implements Listener {
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void held(PlayerItemHeldEvent e){
         Player p=e.getPlayer();if(!managed(p.getWorld())||!active(p))return;
+        Match m=game(p);Fighter f=m.member(p);
+        m.tasks.interrupt(p);
+        if(f.readingScroll()&&e.getNewSlot()!=f.scrollSlot)m.bases.cancel(f,"切换了手持物品");
         ItemStack item=p.getInventory().getItem(e.getNewSlot());
         if(Ui.empty(item)||!Gear.wool(item.getType()))return;
-        Match m=game(p);Fighter f=m.member(p);
         f.bridgeTip(p,m.rules);
     }
     @EventHandler(priority=EventPriority.HIGHEST)
@@ -171,6 +232,20 @@ final class Events implements Listener {
             return;
         }
         var f=m.member(p);
+        if(e.getAction().isLeftClick()){
+            m.fun.attack(f);
+            if(e.getClickedBlock()!=null&&m.fun.masks.dig(f,e.getClickedBlock())){
+                e.setCancelled(true);return;
+            }
+        }
+        if(TaskKit.loan(p.getInventory().getItemInMainHand())){
+            e.setCancelled(true);
+            if(e.getAction().isRightClick()){
+                if(f.recallStart!=null)m.bases.cancel(f,"使用了任务道具");
+                m.tasks.use(p);
+            }
+            return;
+        }
         if(f.recallStart!=null&&e.getAction().isLeftClick())m.bases.cancel(f,"挥动手中物品");
         if(e.getAction().isLeftClick() && Gear.wool(p.getInventory().getItemInMainHand().getType())){
             // Paper can report both a swing and the start of a dig for a single click.
@@ -184,7 +259,8 @@ final class Events implements Listener {
             return;
         }
         if(!e.getAction().isRightClick())return;
-        if("home-star".equals(Ui.kind(p.getInventory().getItemInMainHand()))){
+        String kind=Ui.kind(p.getInventory().getItemInMainHand());
+        if("home-star".equals(kind)||"recall-scroll".equals(kind)){
             e.setCancelled(true);
             m.bases.request(p,f);return;
         }
@@ -227,7 +303,7 @@ final class Events implements Listener {
     public void place(BlockPlaceEvent e){
         Block b=e.getBlockPlaced();if(!managed(b.getWorld()))return;
         var p=e.getPlayer();Match g=game(p);
-        if(!active(p)||!e.canBuild()|| !g.powers.canPlace(b,b.getType(),p) ||
+        if(!active(p)||TaskKit.loan(e.getItemInHand())||!e.canBuild()|| !g.powers.canPlace(b,b.getType(),p) ||
             (!e.getBlockReplacedState().getType().isAir() && !g.powers.water.contains(b))){
             e.setCancelled(true);return;
         }
@@ -253,6 +329,8 @@ final class Events implements Listener {
         var b=e.getBlock();if(!managed(b.getWorld()))return;
         Player p=e.getPlayer();Match g=game(p);
         if(!active(p)){e.setCancelled(true);return;}
+        if(g.fun.masks.dig(g.member(p),b)){e.setCancelled(true);return;}
+        if(Gear.executionAxe(p.getInventory().getItemInMainHand())||TaskKit.loan(p.getInventory().getItemInMainHand())){e.setCancelled(true);return;}
         Fighter f=g.member(p);Squad t=g.bedAt(b);
         if(t!=null){
             e.setCancelled(true);
@@ -267,6 +345,11 @@ final class Events implements Listener {
         if(!managed(e.getBlock().getWorld()))return;
         Match m=game(e.getPlayer());
         if(!active(e.getPlayer())){e.setCancelled(true);return;}
+        if(m.fun.masks.dig(m.member(e.getPlayer()),e.getBlock())){e.setCancelled(true);return;}
+        if(TaskKit.loan(e.getItemInHand())){e.setCancelled(true);return;}
+        if(Gear.executionAxe(e.getItemInHand())){
+            e.setCancelled(true);Ui.bar(e.getPlayer(),"§e秒人斧用于近战，请切换工具拆方块");return;
+        }
         Squad t=m.bedAt(e.getBlock());
         if(t!=null&&t.bed.remaining(m.age)>0){
             e.setCancelled(true);
@@ -309,6 +392,13 @@ final class Events implements Listener {
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
     public void inventory(InventoryClickEvent e) {
         if(e instanceof InventoryCreativeEvent&&managed(e.getWhoClicked().getWorld())){e.setCancelled(true);return;}
+        if(e.getView().getTopInventory().getHolder() instanceof Deliveries.Inbox mail){mail.click(e);return;}
+        if(e.getView().getTopInventory().getHolder() instanceof Courier.Menu courier){courier.click(e);return;}
+        if(e.getView().getTopInventory().getHolder() instanceof TaskMenu tasks){tasks.click(e);return;}
+        if(managed(e.getWhoClicked().getWorld())&&(TaskKit.loan(e.getCurrentItem())||TaskKit.loan(e.getCursor())||
+            e.getHotbarButton()>=0&&TaskKit.loan(e.getWhoClicked().getInventory().getItem(e.getHotbarButton())))){
+            e.setCancelled(true);return;
+        }
         if(e.getView().getTopInventory().getHolder() instanceof TeamVault.Index index){index.click(e);return;}
         if(e.getView().getTopInventory().getHolder() instanceof DuelInvites.Menu dm){
             dm.source.click(e,dm);return;
@@ -339,6 +429,15 @@ final class Events implements Listener {
         if(blocked && (upper||raw<0||(!craft&&e.isShiftClick())||e.getClick()==ClickType.DROP||e.getClick()==ClickType.CONTROL_DROP))
             e.setCancelled(true);
     }
+    private void watchVault(InventoryInteractEvent e){
+        if(!(e.getWhoClicked() instanceof Player p)||!active(p))return;
+        var f=game(p).member(p);
+        f.team.vault.observe(e.getView().getTopInventory(),f.honours);
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void vaultClick(InventoryClickEvent e){watchVault(e);}
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void vaultDrag(InventoryDragEvent e){watchVault(e);}
     @EventHandler(ignoreCancelled=true)public void open(InventoryOpenEvent e){
         if(!(e.getPlayer() instanceof Player p)||!managed(p.getWorld()))return;
         Inventory i=e.getInventory();Match g=game(p);
@@ -347,6 +446,12 @@ final class Events implements Listener {
         if(g!=null&&i.getHolder() instanceof SpiritGames.Menu sm&&sm.source==g.spirits&&
             sm.owner.equals(p.getUniqueId())&&g.spirits.allowed(g.member(p)))return;
         if(!active(p)){e.setCancelled(true);return;}
+        if(i.getHolder() instanceof Deliveries.Inbox mail){if(!mail.valid(g,p))e.setCancelled(true);return;}
+        if(i.getHolder() instanceof Courier.Menu menu){if(!menu.valid(g,p))e.setCancelled(true);return;}
+        if(i.getHolder() instanceof TaskMenu menu){
+            if(!g.tasks.valid(p,menu))e.setCancelled(true);
+            return;
+        }
         if(i.getHolder() instanceof Shop.Menu||i==g.member(p).personal||i.getType()==InventoryType.CRAFTING)return;
         var vault=g.member(p).team.vault;
         if(vault.owns(i))return;
@@ -357,7 +462,7 @@ final class Events implements Listener {
     @EventHandler public void drag(InventoryDragEvent e){
         if(!(e.getWhoClicked() instanceof Player p)||!managed(p.getWorld()))return;
         var top=e.getView().getTopInventory();
-        if(top.getHolder() instanceof Shop.Menu ||top.getHolder() instanceof TeamVault.Index|| !active(p)||Gear.bound(e.getOldCursor())||
+        if(top.getHolder() instanceof Deliveries.Inbox||top.getHolder() instanceof Courier.Menu||top.getHolder() instanceof TaskMenu||top.getHolder() instanceof Shop.Menu ||top.getHolder() instanceof TeamVault.Index|| !active(p)||Gear.bound(e.getOldCursor())||
             (top.getType()==InventoryType.CRAFTING&&e.getRawSlots().stream().anyMatch(i->i<9||i==45)))e.setCancelled(true);
     }
     @EventHandler public void swap(PlayerSwapHandItemsEvent e){if(managed(e.getPlayer().getWorld()))e.setCancelled(true);}
@@ -379,7 +484,10 @@ final class Events implements Listener {
         plugin.later(()->{if(p.isOnline()&&game(p)==g&&active(p))Gear.refresh(p,g.member(p));});
     }
     @EventHandler public void close(InventoryCloseEvent e){
-        if(e.getPlayer() instanceof Player p&&managed(p.getWorld())&&active(p))refresh(p);
+        if(e.getPlayer() instanceof Player p&&managed(p.getWorld())&&active(p)){
+            game(p).member(p).team.vault.settle();
+            refresh(p);
+        }
     }
     @EventHandler public void hunger(FoodLevelChangeEvent e){if(managed(e.getEntity().getWorld()))e.setCancelled(true);}
     @EventHandler public void recipes(PlayerRecipeDiscoverEvent e){
@@ -397,7 +505,11 @@ final class Events implements Listener {
         Entity attacker=e instanceof EntityDamageByEntityEvent hit?hit.getDamager():null;
         if(attacker instanceof LargeFireball || attacker instanceof TNTPrimed){e.setCancelled(true);return;}
         Fighter owner=g.powers.owner(attacker);
+        // Scale this particular melee roll once, before armor and the lethal-hit check.
+        if(attacker instanceof IronGolem && owner!=null && e.getCause()==EntityDamageEvent.DamageCause.ENTITY_ATTACK)
+            e.setDamage(e.getDamage()*g.rules.golemDamage);
         if(!(target instanceof Player p)){
+            if(g.fun.copies.strike(target,owner)){e.setCancelled(true);return;}
             if(Ui.kind(target).equals("guard")){
                 Fighter creator=g.powers.owner(target);
                 if(owner!=null&&creator!=null&&(owner.team==creator.team || (attacker instanceof Player&&!g.canPlay(owner))))e.setCancelled(true);
@@ -424,7 +536,8 @@ final class Events implements Listener {
             if(attacker instanceof Snowball || attacker instanceof Egg){e.setCancelled(true);return;}
             g.hit(f,owner);
         }
-        if(e.getFinalDamage()>0)g.bases.cancel(f,"受到伤害");
+        if(e.getCause()==EntityDamageEvent.DamageCause.VOID&&g.fun.rescue(f)){e.setCancelled(true);return;}
+        if(e.getFinalDamage()>0){g.fun.hurt(f);g.bases.cancel(f,"受到伤害");g.tasks.interrupt(p);}
         if(e.getCause()==EntityDamageEvent.DamageCause.VOID||e.getFinalDamage()>=p.getHealth()){
             e.setCancelled(true);g.death(f,owner,false,e.getCause()==EntityDamageEvent.DamageCause.VOID?"坠入虚空":"阵亡");
         }
@@ -435,6 +548,11 @@ final class Events implements Listener {
         e.setCancelled(true);e.setReviveHealth(Math.min(20,Sessions.maxHealth(p)));
         Match g=game(p);
         if(g!=null&&g.canPlay(g.member(p)))plugin.later(()->{if(game(p)==g)g.death(g.member(p),null,false,"阵亡");});
+    }
+    @EventHandler(ignoreCancelled=true)public void launch(ProjectileLaunchEvent e){
+        if(e.getEntity().getShooter() instanceof Player p&&managed(p.getWorld())&&active(p)){
+            var g=game(p);g.fun.attack(g.member(p));
+        }
     }
     @EventHandler public void projectile(ProjectileHitEvent e){
         var pr=e.getEntity();if(!managed(pr.getWorld()))return;

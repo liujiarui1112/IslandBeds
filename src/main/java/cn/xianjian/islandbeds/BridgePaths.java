@@ -10,27 +10,27 @@ final class BridgePaths {
         Cell step(int dx,int dy,int dz){return new Cell(x+dx,y+dy,z+dz);}
     }
     private record Step(Cell to,int dir){}
-    private record Visit(Cell at,int dir,int cost,Visit prev,Cell approach){}
+    private record Visit(Cell at,int dir,int cost,Visit prev,Cell entrance,Side colour){}
+    private record Road(Visit end,boolean complete,int reach){}
+    private static final Comparator<Cell> POSITION=Comparator.comparingInt(Cell::x)
+        .thenComparingInt(Cell::z).thenComparingInt(Cell::y);
     private static final int[] DX={1,0,-1,0,1,1,-1,-1},DZ={0,1,0,-1,1,-1,1,-1};
     private static final Comparator<Visit> ORDER=Comparator.comparingInt(Visit::cost)
         .thenComparingInt(v->v.at.x).thenComparingInt(v->v.at.z)
         .thenComparingInt(v->v.at.y).thenComparingInt(Visit::dir);
     private final CenterZone zone;
     private final Map<Cell,Side> floor;
-    private final Map<Side,Cell> starts=new EnumMap<>(Side.class);
-    // All teams see the same surfaces. Only material preference and starting point vary.
+    private final Map<Side,Set<Cell>> routes=new EnumMap<>(Side.class);
+    // Values are actual wool colours. An uncoloured solid (null) can patch
+    // a bridge but cannot earn a quota solely by itself.
     private final Map<Cell,List<Step>> edges=new HashMap<>();
     private final Map<Cell,Cell> groups=new HashMap<>();
     private final Set<Cell> removable=new HashSet<>();
 
-    BridgePaths(CenterZone zone,Map<Cell,Side> built,List<Field.Base> bases){
-        this.zone=zone;
-        floor=built;
-        for(var b:bases){
-            var s=b.spawn();
-            starts.put(b.color(),new Cell(s.x(),(int)Math.floor(s.y())-1,s.z()));
-        }
+    BridgePaths(CenterZone zone,Map<Cell,Side> built){
+        this.zone=zone;floor=built;
         for(Cell p:built.keySet())if(zone.inside(p.x,p.z))removable.add(p);
+        plan();
     }
     private boolean blocked(int x,int y,int z){
         return zone.occupied(x,y,z)||floor.containsKey(new Cell(x,y,z));
@@ -85,77 +85,69 @@ final class BridgePaths {
         while(!todo.isEmpty()){
             for(var step:neighbors(todo.removeFirst())){
                 Cell b=step.to;
-                if(removable.contains(b)&&groups.putIfAbsent(b,seed)==null)todo.addLast(b);
+                if(removable.contains(b)&&!zone.middle(b.x,b.z)&&groups.putIfAbsent(b,seed)==null)todo.addLast(b);
             }
         }
         return seed;
     }
-    private static int cost(Visit v,Step s,Side builder,Side side){
-        return v.cost+(s.dir<4?10:15)+(v.dir>=0&&s.dir!=v.dir?6:0)
-            +(s.to.y!=v.at.y?4:0)+(builder!=null&&builder!=side?14:0);
+    private static final Comparator<Road> RANK=Comparator.<Road>comparingInt(r->r.complete?0:1)
+        .thenComparingInt(r->r.complete?0:-r.reach)
+        .thenComparingInt(r->r.end.cost)
+        .thenComparing(r->r.end.entrance,POSITION)
+        .thenComparing(r->r.end.at,POSITION);
+    private static int cost(Visit v,Step s){
+        return v.cost+(s.dir<4?10:15)+(v.dir>=0&&s.dir!=v.dir?6:0)+(s.to.y!=v.at.y?4:0);
     }
-    // Check the entire walk against the proposed post-cleanup floor. Removing
-    // other blocks cannot reduce the headroom already checked by neighbors().
-    private boolean survives(Visit end,Cell start,Set<Cell> keep){
-        if(!landing(end.at))return false;
-        for(Visit v=end;v!=null;v=v.prev){
-            if(removable.contains(v.at)&&!keep.contains(v.at))return false;
-            if(v.prev==null)return v.at.equals(start);
-            if(!neighbors(v.prev.at).contains(new Step(v.at,v.dir)))return false;
-        }
-        return false;
-    }
-    private int choose(Side side,Set<Cell> keep,Set<Cell> locked){
-        Cell start=starts.get(side);
-        if(start==null||removable.isEmpty()||!stand(start))return 0;
+    // Search outwards from actual, reachable template shoreline. No path to
+    // a particular team, spawn, diamond island, or previous owner is required.
+    private void plan(){
+        if(removable.isEmpty())return;
         var queue=new PriorityQueue<>(ORDER);
         var best=new HashMap<Cell,Integer>();
-        var selected=new HashSet<Cell>();
-        var lockNext=new HashSet<Cell>();
-        queue.add(new Visit(start,-1,0,null,null));best.put(start,0);
-        while(!queue.isEmpty()&&selected.size()<LIMIT){
+        for(Cell c:removable){
+            if(zone.distanceSquared(c.x,c.z)>2||!stand(c))continue;
+            if(neighbors(c).stream().noneMatch(s->landing(s.to)))continue;
+            boolean outer=!zone.middle(c.x,c.z);
+            queue.add(new Visit(c,-1,0,null,outer?c:null,outer?floor.get(c):null));
+            best.put(c,0);
+        }
+        // Only the best single walk across a physical deck competes for a
+        // colour's quota, even if a wide mouth has several different colours.
+        var decks=new HashMap<Cell,Road>();
+        while(!queue.isEmpty()){
             Visit v=queue.remove();
-            if(landing(v.at)){
-                // The search stops on the first natural shore, never crossing
-                // the middle to claim a disconnected bridge from the far side.
-                if(v.approach==null)continue;
-                Cell group=deck(v.approach);
-                if(selected.contains(group))continue;
-                var line=new LinkedHashSet<Cell>();
-                for(Visit q=v;q!=null;q=q.prev)if(removable.contains(q.at))line.add(q.at);
-                if(!survives(v,start,line))continue;
-                selected.add(group);
-                keep.addAll(line);
-                for(Cell b:line)lockNext.add(deck(b));
-                continue;
-            }
             if(v.cost!=best.get(v.at))continue;
+            boolean through=zone.edge(v.at.x,v.at.z);
             for(Step s:neighbors(v.at)){
                 Cell b=s.to;
-                boolean built=removable.contains(b);
-                if(built&&!locked.isEmpty()&&!keep.contains(b)&&locked.contains(deck(b)))continue;
-                int price=cost(v,s,floor.get(b),side);
-                if(landing(b)){
-                    if(v.approach==null||selected.contains(deck(v.approach)))continue;
-                }else{
-                    if(price>=best.getOrDefault(b,Integer.MAX_VALUE))continue;
-                    best.put(b,price);
-                }
-                queue.add(new Visit(b,s.dir,price,v,built?b:v.approach));
+                if(!zone.inside(b.x,b.z)){through=true;continue;}
+                boolean middle=zone.middle(b.x,b.z);
+                if(middle&&(v.entrance!=null||landing(b)))continue;
+                int price=cost(v,s);
+                if(price>=best.getOrDefault(b,Integer.MAX_VALUE))continue;
+                best.put(b,price);
+                Cell entry=v.entrance!=null?v.entrance:!middle&&removable.contains(b)?b:null;
+                Side colour=v.colour!=null?v.colour:entry!=null?floor.get(b):null;
+                queue.add(new Visit(b,s.dir,price,v,entry,colour));
             }
+            if(v.entrance==null||v.colour==null||!removable.contains(v.at))continue;
+            var road=new Road(v,through,zone.distanceSquared(v.at.x,v.at.z));
+            decks.merge(deck(v.entrance),road,(a,b)->RANK.compare(a,b)<=0?a:b);
         }
-        locked.addAll(lockNext);
-        return selected.size();
+        var counts=new EnumMap<Side,Integer>(Side.class);
+        for(Road r:decks.values().stream().sorted(RANK).toList()){
+            Side side=r.end.colour;
+            if(counts.getOrDefault(side,0)>=LIMIT)continue;
+            counts.merge(side,1,Integer::sum);
+            var keep=routes.computeIfAbsent(side,ignored->new LinkedHashSet<>());
+            for(Visit step=r.end;step!=null;step=step.prev)
+                if(removable.contains(step.at))keep.add(step.at);
+        }
     }
-    Set<Cell> route(Side side){
-        var keep=new LinkedHashSet<Cell>();
-        choose(side,keep,new HashSet<>());
-        return keep;
-    }
+    Set<Cell> route(Side side){return Collections.unmodifiableSet(routes.getOrDefault(side,Set.of()));}
     Set<Cell> preserve(){
         var keep=new HashSet<Cell>();
-        var locked=new HashSet<Cell>();
-        for(var side:Side.values())choose(side,keep,locked);
+        for(var line:routes.values())keep.addAll(line);
         return keep;
     }
 }

@@ -14,7 +14,7 @@ final class Gear {
     static final String[] PICKS={"","WOODEN","IRON","GOLDEN","DIAMOND"};
     static final String[] AXES={"","WOODEN","STONE","IRON","DIAMOND"};
     static final String[] ARMOR={"LEATHER","CHAINMAIL","IRON","DIAMOND"};
-    static final Set<String> LOCKED=Set.of("wood-sword","pick","axe","shears","armor","exit","home-star");
+    static final Set<String> LOCKED=Set.of("wood-sword","pick","axe","shears","armor","exit","home-star",TaskKit.BOOK,TaskKit.TOOL);
     static boolean bound(ItemStack s){return LOCKED.contains(Ui.kind(s));}
     static boolean wool(Material m){return m.name().endsWith("_WOOL");}
     static String unit(Material m) {return switch(m){
@@ -59,8 +59,11 @@ final class Gear {
     }
     static boolean blade(Material m){return m==Material.WOODEN_SWORD||m==Material.STONE_SWORD||m==Material.IRON_SWORD||m==Material.DIAMOND_SWORD;}
     static boolean chopping(Material m){return m.name().endsWith("_AXE");}
+    static boolean executionAxe(ItemStack item){
+        return !Ui.empty(item)&&item.getType()==Material.NETHERITE_AXE&&"execution-axe".equals(Ui.kind(item));
+    }
     static void sharpen(ItemStack s,Squad t) {
-        if(Ui.empty(s)||!(blade(s.getType())||chopping(s.getType())))return;
+        if(Ui.empty(s)||!(blade(s.getType())||chopping(s.getType()))||executionAxe(s))return;
         if(t.sharp>0 && !s.containsEnchantment(Enchantment.SHARPNESS))s.addUnsafeEnchantment(Enchantment.SHARPNESS,1);
         else if(t.sharp==0 && s.containsEnchantment(Enchantment.SHARPNESS))s.removeEnchantment(Enchantment.SHARPNESS);
     }

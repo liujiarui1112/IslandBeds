@@ -17,6 +17,8 @@ final class Worlds {
     private final JavaPlugin plugin;
     final Map<String,Field> maps;
     final Map<String,CenterZone> centers=new HashMap<>();
+    final Map<String,HomeIslands> homes=new HashMap<>();
+    final Map<Field.Base,TaskSites> taskSites=new HashMap<>();
     private final Map<String,Template> templates=new HashMap<>();
     private final Map<UUID,Path> ephemeral=new HashMap<>();
     private Path namespaceDir;
@@ -31,6 +33,9 @@ final class Worlds {
             for(var point:field.diamonds())if(zone.middle(point.x(),point.z()))
                 throw new IOException("中岛与钻石岛识别重叠 "+field.id());
             centers.put(field.id(),zone);
+            var islands=new HomeIslands(field,zone);
+            homes.put(field.id(),islands);
+            for(var base:field.bases())taskSites.put(base,new TaskSites(base,islands,zone));
         }
     }
     static boolean managed(World w){

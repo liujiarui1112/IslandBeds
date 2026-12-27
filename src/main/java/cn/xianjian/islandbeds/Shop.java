@@ -18,11 +18,12 @@ final class Shop {
         final Match game;
         final Inventory inv;
         final Map<Integer,String> action=new HashMap<>();
-        final boolean team;
+        final boolean team,hub;
         Page page;
-        Menu(Player p,Match game,boolean team) {
-            this.id=p.getUniqueId();this.game=game;this.team=team;
-            this.inv=Bukkit.createInventory(this,54,Ui.c(team?"§8团队升级   §3◆   基地防守":"§8物品商店   §3◆   四队战"));
+        Menu(Player p,Match game,boolean team,boolean hub,Page page) {
+            this.id=p.getUniqueId();this.game=game;this.team=team;this.hub=hub;this.page=page;
+            this.inv=Bukkit.createInventory(this,hub?27:54,Ui.c(hub?"§8团队服务   §3◆   请选择":
+                team?"§8团队增益   §3◆   基地防守":page==Page.FUN?"§6★ 趣味道具   §8·   金锭商店":"§8物品商店   §3◆   四队战"));
         }
         public Inventory getInventory(){return inv;}
         void slot(int i,ItemStack icon,String key){inv.setItem(i,icon);if(key!=null)action.put(i,key);}
@@ -32,10 +33,16 @@ final class Shop {
     final Records records;
     Shop(Catalog catalog,Records records){this.catalog=catalog;this.records=records;}
     void open(Match game,Player p,boolean team){
+        open(game,p,team,team);
+    }
+    private void open(Match game,Player p,boolean team,boolean hub){
+        open(game,p,team,hub,Page.QUICK);
+    }
+    private void open(Match game,Player p,boolean team,boolean hub,Page page){
         Fighter f=game.member(p);
-        if(!game.canPlay(f))return;
-        var menu=new Menu(p,game,team);
-        menu.page=Page.QUICK;draw(menu,p,f);
+        if(!game.canPlay(f)||game.plugin.match(p)!=game||p.getWorld()!=game.world)return;
+        var menu=new Menu(p,game,team,hub,page);
+        draw(menu,p,f);
         p.openInventory(menu.inv);
     }
     private List<String> favorites(Fighter f) {
@@ -46,11 +53,25 @@ final class Shop {
     }
     private void draw(Menu menu,Player p,Fighter f) {
         menu.clear();
+        if(menu.hub){
+            for(int i=0;i<9;i++){
+                menu.inv.setItem(i,Ui.icon(i<4?Material.CYAN_STAINED_GLASS_PANE:i>4?Material.ORANGE_STAINED_GLASS_PANE:Material.GRAY_STAINED_GLASS_PANE," "));
+                menu.inv.setItem(i+18,menu.inv.getItem(i));
+            }
+            menu.slot(11,Ui.icon(Material.DIAMOND,"§b§l团队增益",
+                "§f锋利、保护、急迫、熔炉、治愈池","§f资源助手、工程师助手、队友回城台",
+                "§7也可以在这里布置陷阱","§e点击进入"),"buffs");
+            menu.slot(15,Ui.icon(Material.WRITABLE_BOOK,"§6§l基地任务",
+                "§790 秒三选一，同队同时限 1 人领取","§7完成后物资进队伍箱，灵能全队共享",
+                menu.game.tasks.summary(f.team),"§e点击查看任务与领取道具"),"tasks");
+            return;
+        }
         ItemStack separator=Ui.icon(Material.GRAY_STAINED_GLASS_PANE," ");
         for(int i=9;i<18;i++)menu.inv.setItem(i,separator);
         for(int i=45;i<54;i++)menu.inv.setItem(i,separator);
         if(menu.team)teamMenu(menu,p,f);
         else itemMenu(menu,p,f);
+        if(menu.team)menu.slot(45,Ui.icon(Material.ARROW,"§e返回团队服务"),"hub");
         menu.slot(49,Ui.icon(Material.BARRIER,"§c关闭"),"close");
         menu.slot(53,Ui.icon(Material.SUNFLOWER,"§e随身资源",
                 "§f铁锭  "+Gear.count(p,Material.IRON_INGOT)+"    §6金锭  "+Gear.count(p,Material.GOLD_INGOT),
@@ -59,24 +80,27 @@ final class Shop {
     private void itemMenu(Menu view,Player p,Fighter f) {
         var quick=favorites(f);
         for(Page tab:Page.values()) {
-            var icon=Ui.icon(tab.icon,(tab==view.page?"§e§l":"§f")+tab.title,tab==view.page?"§a正在浏览":"§7点击浏览");
+            var icon=Ui.icon(tab.icon,(tab==view.page?"§e§l":tab==Page.FUN?"§6§l":"§f")+tab.title,tab==view.page?"§a正在浏览":tab==Page.FUN?"§e点击进入趣味道具商店":"§7点击浏览");
             if(tab==view.page){
                 icon.editMeta(m->m.setEnchantmentGlintOverride(true));
                 view.inv.setItem(tab.ordinal()+9,Ui.icon(Material.LIME_STAINED_GLASS_PANE,"§a"+tab.title));
             }
             view.slot(tab.ordinal(),icon,"tab:"+tab);
         }
-        view.slot(8,Ui.icon(Material.BOOK,"§e常用栏设置","§7点击商品购买一次","§7Shift 点击商品可收藏或移除","§7最多收藏 21 种，退出后保留","§e点击这里恢复默认排列"),"reset");
+        view.slot(45,Ui.icon(Material.BOOK,"§e常用栏设置","§7点击商品购买一次","§7Shift 点击商品可收藏或移除","§7最多收藏 21 种，退出后保留","§e点击这里恢复默认排列"),"reset");
         List<String> ids=view.page==Page.QUICK?quick:catalog.goods.values().stream().filter(g->g.page()==view.page).map(Goods::id).toList();
+        boolean feature=view.page==Page.FUN && ids.size()<=7;
+        if(feature)view.slot(22,Ui.icon(Material.SUNFLOWER,"§6§l★ 趣味道具","§7点击下方物品购买，Shift 点击收藏"),null);
         for(int i=0;i<CELLS.length && i<ids.size();i++) {
             String id=ids.get(i);var offer=catalog.offer(id,f);var price=offer.price();
             int missing=price.cost()-Gear.count(p,price.money());
             String tail=offer.max()?"§b已拥有或已满级":missing>0?"§c还差 "+missing+" "+Gear.unit(price.money()):"§a点击购买";
             String fav=quick.contains(id)?"§8Shift 点击移出常用":"§8Shift 点击加入常用";
+            var lore=new ArrayList<>(offer.goods().lore());
+            Collections.addAll(lore," ","§7价格  §f"+price.cost()+" "+Gear.unit(price.money()),tail,fav);
             var icon=Ui.decorate(offer.stack().clone(),(offer.max()?"§b":missing>0?"§c":"§a")+offer.name()+
-                (price.amount()>1?" §7× "+price.amount():""),"§7"+offer.goods().detail()," ",
-                "§7价格  §f"+price.cost()+" "+Gear.unit(price.money()),tail,fav);
-            view.slot(CELLS[i],icon,"buy:"+id);
+                (price.amount()>1?" §7× "+price.amount():""),lore.toArray(String[]::new));
+            view.slot(feature?31-ids.size()/2+i:CELLS[i],icon,"buy:"+id);
         }
         if(ids.isEmpty())view.slot(22,Ui.icon(Material.PAPER,"§e暂时没有常用商品","§7到任意分类 Shift 点击商品即可收藏"),null);
     }
@@ -86,7 +110,7 @@ final class Shop {
         var cfg=v.game.rules.base;
         v.slot(1,Ui.icon(t.side.block("BED"),t.side.name+" §f"+(t.bed.standing()?t.bed.display(v.game.age):"§c床已消失"),
             "§7每次拆床扣 1 心，保护 "+cfg.shield/20+" 秒",
-            "§7钻石岛矿点潜行 "+cfg.repair/20+" 秒后回出生点",
+            "§7在钻石矿点 5×5 内潜行 "+cfg.repair/20+" 秒后回出生点",
             "§7全场拆床前，可补 1 心或重建一心床",
             v.game.bases.repairStatus(f)),null);
         for(var type:Squad.Facility.values()){
@@ -102,11 +126,10 @@ final class Shop {
                     if(owned)lines.add("§f库存 "+Bases.stock(t,Material.IRON_INGOT)+" 铁 / "+Bases.stock(t,Material.GOLD_INGOT)+" 金");
                 }
                 case BRIDGE -> {
-                    lines.add("§7以较近的床头或床尾为起点");
-                    lines.add("§c清敌方 §7· 水平 0～"+cfg.enemyMargin+" 格，含斜角，不限高度");
-                    lines.add("§7仅清理其他队伍放满 "+cfg.enemyAge/20+" 秒的方块");
-                    lines.add("§a补己方 §7· 横、纵、高度差合计 ≤ "+cfg.bedMargin+" 格");
-                    lines.add("§7上下对称，仅补被敌人拆掉或炸毁的方块");
+                    lines.add("§7床头、床尾各覆盖半径 "+cfg.engineerRadius+" 格的圆");
+                    lines.add("§7任一圆内均生效，高度不限");
+                    lines.add("§c清敌方 §7· 仅清理放满 "+cfg.enemyAge/20+" 秒的方块");
+                    lines.add("§a补己方 §7· 优先补靠近床、被敌人拆掉或炸毁的方块");
                     lines.add("§7每 "+cfg.removeEvery/20+" 秒清 1 格，每 "+cfg.repairEvery/20+" 秒补 1 格，己方手拆不补");
                     if(owned)lines.add("§f已清 "+t.removedBlocks+" 格 / 已补 "+t.repairedBlocks+" 格");
                 }
@@ -121,9 +144,12 @@ final class Shop {
                 owned?"§a✓ 已启用":price>cash?"§c还差 "+(price-cash)+" 颗钻石":"§e点击建造");
             var icon=Ui.icon(type.icon,(owned?"§a":"§b")+type.title,lines.toArray(String[]::new));
             if(owned)icon.editMeta(meta->meta.setEnchantmentGlintOverride(true));
-            v.slot(3+type.ordinal(),icon,"facility:"+type);
+            v.slot(19+UPGRADES.length+type.ordinal(),icon,"facility:"+type);
         }
-        v.slot(7,Ui.icon(Material.WRITABLE_BOOK,"§a基地经营","§7本行三项设施可全部购买","§7全队共享，阵亡不丢失","§e/bw base §7查看状态"),null);
+        v.slot(4,Ui.icon(Material.DIAMOND,"§b全队共有 8 项增益","§7同一行从左到右购买，阵亡不丢失",
+            "§a后三项为资源助手、工程师助手、队友回城台","§e/bw base §7查看本队状态"),null);
+        v.slot(18,Ui.icon(Material.CYAN_STAINED_GLASS_PANE,"§b团队增益 →"),null);
+        v.slot(27,Ui.icon(Material.ORANGE_STAINED_GLASS_PANE,"§6防守陷阱 →"),null);
         for(int i=0;i<5;i++){
             var costs=catalog.upgrades.get(UPGRADES[i]);int current=level(t,i);
             List<String> lore=new ArrayList<>();
@@ -139,7 +165,7 @@ final class Shop {
                 lore.add((l<current?"§a✓ ":l==current?"§e➜ ":"§8· ")+Rules.ROMAN[l]+"   "+costs.get(l)+" 钻石"+extra);
             }
             lore.add(current==costs.size()?"§a已满级":costs.get(current)>cash?"§c钻石不足":"§e点击升级");
-            v.slot(20+i,Ui.icon(ICON[i],"§b"+NAMES[i],lore.toArray(String[]::new)),"up:"+i);
+            v.slot(19+i,Ui.icon(ICON[i],"§b"+NAMES[i],lore.toArray(String[]::new)),"up:"+i);
         }
         int at=0,used=t.traps.size();
         for(Squad.Trap trap:Squad.Trap.values()){
@@ -160,8 +186,25 @@ final class Shop {
         String action=v.action.get(event.getRawSlot());if(action==null)return;
         String[] part=action.split(":",2);
         switch(part[0]){
+            case "buffs","tasks","hub" -> {
+                v.game.plugin.later(()->{
+                    if(!p.isOnline()||p.getOpenInventory().getTopInventory()!=v.inv)return;
+                    if(part[0].equals("tasks"))v.game.tasks.board(p);
+                    else open(v.game,p,true,part[0].equals("hub"));
+                });
+                return;
+            }
             case "close" -> {v.game.plugin.later(()->{if(p.getOpenInventory().getTopInventory()==v.inv)p.closeInventory();});return;}
-            case "tab" -> v.page=Page.valueOf(part[1]);
+            case "tab" -> {
+                Page next=Page.valueOf(part[1]);
+                if((v.page==Page.FUN)!=(next==Page.FUN)){
+                    v.game.plugin.later(()->{
+                        if(p.isOnline()&&p.getOpenInventory().getTopInventory()==v.inv)open(v.game,p,false,false,next);
+                    });
+                    return;
+                }
+                v.page=next;
+            }
             case "reset" -> {records.get(f.id).favorites=new ArrayList<>(QUICK);records.save(f.id);Ui.ok(p,"已恢复默认常用栏");}
             case "buy" -> {
                 if(event.isShiftClick()) {

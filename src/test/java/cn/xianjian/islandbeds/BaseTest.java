@@ -16,6 +16,33 @@ final class BaseTest {
         }
         return c;
     }
+    @Test void kitCollectionUsesAllTwentyFiveColumnsAndStopsAtTheirEdges() {
+        for(var point:List.of(new Field.Point(-47,63,-43),new Field.Point(0,68,0),new Field.Point(45,65,45))){
+            for(double offset:new double[]{0,.001,.5,.9999}){
+                int cells=0;
+                for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++){
+                    var pos=new org.bukkit.Location(null,point.x()+dx+offset,point.y()+1,point.z()+dz+offset);
+                    boolean in=Bases.inKitArea(point,pos);
+                    assertEquals(dx>=-2 && dx<=2 && dz>=-2 && dz<=2,in);
+                    if(in)cells++;
+                }
+                assertEquals(25,cells);
+            }
+        }
+    }
+    @Test void kitCollectionCoversRecessedGeneratorsStairsAndRaisedRimsOnly()throws Exception {
+        var point=new Field.Point(-48,86,0);
+        var pos=new org.bukkit.Location(null,-49.5,87,2.5);
+        for(double dy:new double[]{-.5,0,.5,1,1.5,2,2.02}){
+            pos.setY(87+dy);
+            assertTrue(Bases.inKitArea(point,pos));
+        }
+        for(double dy:new double[]{-2,-1,2.5,3,8}){
+            pos.setY(87+dy);
+            assertFalse(Bases.inKitArea(point,pos));
+        }
+        assertEquals(400,new BaseSettings(read("/config.yml")).repair);
+    }
     @Test void shieldExpiresAtTick600WithoutExtending() {
         var b=new BedState(3,600);
         assertFalse(b.repair());
@@ -50,10 +77,10 @@ final class BaseTest {
             assertEquals(3,r.hearts);assertEquals(600,r.shield);assertEquals(400,r.repair);
             assertEquals(60,r.channel);assertEquals(100,r.combat);assertEquals(1200,r.cooldown);
             assertEquals(600,r.storeEvery);assertEquals(60,r.percent);
-            assertEquals(20,r.removeEvery);assertEquals(40,r.repairEvery);
+            assertEquals(20,r.removeEvery);assertEquals(60,r.repairEvery);
             assertEquals(1200,r.enemyAge);
             assertFalse(r.removable(400,1599));assertTrue(r.removable(400,1600));
-            assertEquals(6,r.bedMargin);assertEquals(40,r.enemyMargin);
+            assertEquals(45,r.engineerRadius);
         }
         var shop=read("/shop.yml");
         assertEquals(8,shop.getInt("facilities.assistant"));
@@ -67,107 +94,59 @@ final class BaseTest {
             return new com.google.gson.Gson().fromJson(reader,Field[].class);
         }
     }
-    @Test void repairsEqualSixStepsFromEitherHalfOnEveryMap()throws Exception{
-        var r=new BaseSettings(read("/config.yml"));
-        record Cell(int x,int y,int z){}
-        int beds=0;
+    @Test void unionOfTwoDiscsIncludesBothCapsOnAllTwentyFourIslands()throws Exception{
+        BaseSettings r=new BaseSettings(read("/config.yml"));int n=0;
         for(var map:arenas())for(var base:map.bases()){
+            n++;
             var a=base.foot();var b=base.head();
-            assertEquals(1,Math.abs(a.x()-b.x())+Math.abs(a.z()-b.z()));
-            assertEquals(a.y(),b.y());
-            int y=(int)Math.floor(a.y());
-            // Independently flood-fill one face-adjacent step per round. No diagonal shortcuts.
-            Set<Cell> reached=new HashSet<>(List.of(new Cell(a.x(),y,a.z()),new Cell(b.x(),y,b.z())));
-            for(int n=0;n<6;n++)for(var q:List.copyOf(reached))for(int step:new int[]{-1,1}){
-                reached.add(new Cell(q.x()+step,q.y(),q.z()));
-                reached.add(new Cell(q.x(),q.y()+step,q.z()));
-                reached.add(new Cell(q.x(),q.y(),q.z()+step));
+            for(int x=a.x()-47;x<=a.x()+47;x++)for(int z=a.z()-47;z<=a.z()+47;z++){
+                double closest=Math.min(Math.hypot(x-a.x(),z-a.z()),Math.hypot(x-b.x(),z-b.z()));
+                assertEquals(closest<=45,r.inEngineerRange(base,x,z));
             }
-            assertEquals(462,reached.size());
-            int[] layers=new int[17];
-            for(int x=a.x()-9;x<=a.x()+9;x++)for(int z=a.z()-9;z<=a.z()+9;z++)for(int dy=-8;dy<=8;dy++){
-                var point=new Cell(x,y+dy,z);
-                boolean in=r.inRepairRange(base,x,y+dy,z);
-                assertEquals(reached.contains(point),in,()->map.id()+" "+base.color()+" "+point);
-                if(in)layers[dy+8]++;
-            }
-            assertArrayEquals(new int[]{0,0,2,8,18,32,50,72,98,72,50,32,18,8,2,0,0},layers);
-            beds++;
+            int dx=b.x()-a.x(),dz=b.z()-a.z();
+            assertTrue(r.inEngineerRange(base,b.x()+45*dx,b.z()+45*dz));
+            assertTrue(r.inEngineerRange(base,a.x()-45*dx,a.z()-45*dz));
+            assertFalse(r.inEngineerRange(base,b.x()+46*dx,b.z()+46*dz));
+            assertTrue(r.inEngineerRange(base,b.x()+27*dx+36*dz,b.z()+27*dz-36*dx));
+            assertFalse(r.inEngineerRange(base,b.x()+28*dx+36*dz,b.z()+28*dz-36*dx));
+            assertFalse(r.inEngineerRange(base,a.x()+40,a.z()+40));
         }
-        assertEquals(24,beds);
+        assertEquals(24,n);
     }
-    @Test void repairCornersCostTwoStepsAndHeightWorksBothWays()throws Exception{
-        var cfg=read("/config.yml");
-        var r=new BaseSettings(cfg);
-        for(var m:arenas())for(var b:m.bases()){
-            var foot=b.foot();var head=b.head();
-            int dx=foot.x()<head.x()?-1:1,dz=foot.z()<head.z()?-1:1;
-            int y=(int)foot.y();
-            for(int sign:new int[]{-1,1}){
-                assertTrue(r.inRepairRange(b,foot.x()+3*dx,y+sign,foot.z()+2*dz));
-                assertFalse(r.inRepairRange(b,foot.x()+3*dx,y+sign*2,foot.z()+2*dz));
-                assertTrue(r.inRepairRange(b,head.x(),y+6*sign,head.z()));
-                assertFalse(r.inRepairRange(b,head.x(),y+7*sign,head.z()));
-            }
-            assertFalse(r.inRepairRange(b,foot.x()+6*dx,y,foot.z()+6*dz));
+    @Test void engineerLegacyKeysCannotShrinkTheNewSharedRadius(){
+        var cfg=new YamlConfiguration();
+        cfg.set("base.bridge.enemy-margin",40);cfg.set("base.bridge.bed-margin",6);
+        cfg.set("base.bridge.min-radius",16);cfg.set("base.bridge.radius",88);
+        assertEquals(45,new BaseSettings(cfg).engineerRadius);
+        for(int n:new int[]{0,1,14,45,100}){
+            cfg.set("base.bridge.working-radius",n);
+            assertEquals(n,new BaseSettings(cfg).engineerRadius);
         }
-    }
-    @Test void repairBudgetCanBeConfiguredWithoutChangingEnemyReach()throws Exception{
-        var cfg=read("/config.yml");var b=arenas()[0].bases().getFirst();var p=b.head();
-        for(int n:new int[]{0,1,3,7,100}){
-            cfg.set("base.bridge.bed-margin",n);var r=new BaseSettings(cfg);
-            assertTrue(r.inRepairRange(b,p.x(),(int)p.y()+n,p.z()));
-            assertFalse(r.inRepairRange(b,p.x(),(int)p.y()-n-1,p.z()));
-            assertTrue(r.inEnemyRange(b,p.x()+40,p.z()+40));
-        }
-    }
-    @Test void enemyRemovalCoversBothBedCellsThroughFortyButNeverFortyOne()throws Exception{
-        var r=new BaseSettings(read("/config.yml"));
-        Field[] maps;
-        try(var reader=new InputStreamReader(Objects.requireNonNull(getClass().getResourceAsStream("/maps/arenas.json")),StandardCharsets.UTF_8)){
-            maps=new com.google.gson.Gson().fromJson(reader,Field[].class);
-        }
-        int beds=0;
-        for(var map:maps)for(var base:map.bases()){
-            var a=base.foot();var b=base.head();
-            int count=0;
-            for(int x=a.x()-43;x<=a.x()+43;x++)for(int z=a.z()-43;z<=a.z()+43;z++){
-                int gap=Math.min(Math.max(Math.abs(x-a.x()),Math.abs(z-a.z())),Math.max(Math.abs(x-b.x()),Math.abs(z-b.z())));
-                boolean enemy=r.inEnemyRange(base,x,z);
-                assertEquals(gap<=40,enemy);
-                if(enemy)count++;
-            }
-            assertEquals(82*81,count,map.id()+" "+base.color());
-            beds++;
-        }
-        assertEquals(24,beds);
-    }
-    @Test void engineerSettingsRemainIndependentAcrossUpgrades()throws Exception{
-        var cfg=read("/config.yml");
-        cfg.set("base.bridge.enemy-margin",null);  // Existing 1.3.1 config.
-        cfg.set("base.bridge.bed-margin",6);
-        var r=new BaseSettings(cfg);
-        assertEquals(40,r.enemyMargin);assertEquals(6,r.bedMargin);
-        cfg.set("base.bridge.bed-margin",3);
-        cfg.set("base.bridge.min-radius",16);
-        cfg.set("base.bridge.radius",88);
-        assertEquals(40,new BaseSettings(cfg).enemyMargin);
-        cfg.set("base.bridge.enemy-margin",19);
-        var custom=new BaseSettings(cfg);
-        assertEquals(19,custom.enemyMargin);assertEquals(3,custom.bedMargin);
         for(int bad:new int[]{-1,101}){
-            cfg.set("base.bridge.enemy-margin",bad);
+            cfg.set("base.bridge.working-radius",bad);
             assertThrows(IllegalArgumentException.class,()->new BaseSettings(cfg));
+        }
+    }
+    @Test void priorityUsesTheNearestHalfAndHeightWithoutChangingEligibility()throws Exception{
+        var cfg=new YamlConfiguration();cfg.set("base.bridge.repair-interval-seconds",2);
+        assertEquals(60,new BaseSettings(cfg).repairEvery);
+        cfg.set("base.bridge.working-radius",45);
+        assertEquals(40,new BaseSettings(cfg).repairEvery);
+        for(var map:arenas())for(var b:map.bases())for(var a:List.of(b.foot(),b.head())){
+            int x=a.x(),y=(int)Math.floor(a.y()),z=a.z();
+            assertEquals(1,BaseSettings.repairPriority(b,x,y+1,z));
+            assertEquals(9,BaseSettings.repairPriority(b,x,y-3,z));
+            assertEquals(10000,BaseSettings.repairPriority(b,x,y+100,z));
         }
     }
     @Test void legacyEngineerIntervalOnlySetsEnemyRemoval(){
         var c=new YamlConfiguration();
         c.set("base.bridge.interval-seconds",1);
         var r=new BaseSettings(c);
-        assertEquals(20,r.removeEvery);assertEquals(40,r.repairEvery);
+        assertEquals(20,r.removeEvery);assertEquals(60,r.repairEvery);
         c.set("base.bridge.interval-seconds",3);
         assertEquals(60,new BaseSettings(c).removeEvery);
-        assertEquals(40,new BaseSettings(c).repairEvery);
+        assertEquals(60,new BaseSettings(c).repairEvery);
         c.set("base.bridge.repair-interval-seconds",5);
         var custom=new BaseSettings(c);
         assertEquals(60,custom.removeEvery);assertEquals(100,custom.repairEvery);
@@ -183,14 +162,14 @@ final class BaseTest {
         c.set("base.bridge.interval-seconds",2);
         c.set("base.bridge.enemy-age-seconds",75);
         var r=new BaseSettings(c);
-        assertEquals(6,r.bedMargin);
-        assertEquals(40,r.removeEvery);assertEquals(40,r.repairEvery);
+        assertEquals(45,r.engineerRadius);
+        assertEquals(40,r.removeEvery);assertEquals(60,r.repairEvery);
         assertEquals(1500,r.enemyAge);
         assertEquals("工程师助手",Squad.Facility.BRIDGE.title);
         assertEquals("bridge",Squad.Facility.BRIDGE.key);
-        c.set("base.bridge.bed-margin",3);
-        assertEquals(3,new BaseSettings(c).bedMargin);
-        c.set("base.bridge.bed-margin",-1);
+        c.set("base.bridge.working-radius",3);
+        assertEquals(3,new BaseSettings(c).engineerRadius);
+        c.set("base.bridge.working-radius",-1);
         assertThrows(IllegalArgumentException.class,()->new BaseSettings(c));
     }
     @Test void assistantMovesExistingItemsWithSeparateFractionalRemainders(){

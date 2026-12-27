@@ -17,7 +17,7 @@ reconnect-seconds: 60
 victory-seconds: 10
 
 # 敌方每成功拆一次扣一颗心。免伤只保护床，不保护玩家。
-# 床受损或被敌人摧毁时，存活队员可在任意钻石矿点连续潜行，再将维修套件带回己方出生点。
+# 床受损或被敌人摧毁时，存活队员可在任意钻石矿点居中的 5×5 区域内连续潜行，再将维修套件带回己方出生点。
 # 全场拆床前，交付成功才消耗每队一次的维修机会。破床后可重建一心床，不复活队员。
 # 维修和 12 灵能复活互相独立，先后不限。灵能复出的一心床可补到两心，补心不延长保护。
 bed:
@@ -33,16 +33,17 @@ base:
     percent: 60
   bridge:
     # 工程师助手独立计时。interval-seconds 控制清敌方，repair-interval-seconds 控制补己方。
-    # enemy-margin 只控制敌方清理。水平 X、Z 各不超过 40 格，含斜角，不限高度。
-    # bed-margin 只控制己方修补。X、Y、Z 三个坐标差的绝对值之和不超过 6 格，床上床下对称。
+    # 拆敌方、修己方共用床头与床尾水平圆形范围的并集，不限高度。
     # 仅补回被敌人拆掉或炸毁的己方建筑，同队手拆和系统清理不补。旧 min-radius 和 radius 不再生效。
     interval-seconds: 1
-    repair-interval-seconds: 2
+    # 优先修离床头或床尾最近、当前可以安全放回的方块。
+    repair-interval-seconds: 3
     enemy-age-seconds: 60
-    enemy-margin: 40
-    bed-margin: 6
+    working-radius: 45
   recall:
     channel-seconds: 3
+    # 道具商店的回城卷轴独立读条，无需回城台或床，与回城星共用脱战判定。
+    scroll-seconds: 10
     combat-seconds: 5
     cooldown-seconds: 60
 
@@ -93,10 +94,13 @@ events:
   shrinking-border: 2100
   end: 2400
 
-# 战斗使用 26.2 原版攻击冷却。商店剑自带击退 I，免费木剑除外。击退棒为击退 V。
+# 战斗使用 26.2 原版攻击冷却。商店购买的剑为击退 I，击退棒为击退 III。圆环决斗专用棒为击退 V。
 # 仅调整烈焰弹的击退向量、方块破坏半径（原值 2.85 格）。不影响伤害、飞行速度和 TNT。
 fireball:
   knockback: 0.60
   break-radius: 0.60
+# 仅调整场内召唤的铁傀儡守卫的近战伤害，在护甲、保护附魔结算前生效。
+golem:
+  damage-multiplier: 0.75
 # 除游戏指令外放行的命令名。请勿加入能改变背包、传送或创建物品的命令。
 allow-commands: [msg, tell, w, r, reply, help]

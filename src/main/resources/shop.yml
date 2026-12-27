@@ -12,6 +12,7 @@ items:
   iron-sword: [GOLD, 7, 1]
   diamond-sword: [EMERALD, 3, 1]
   stick: [GOLD, 5, 1]
+  execution-axe: [GOLD, 88, 1]
   chain-armor: [IRON, 30, 1]
   iron-armor: [GOLD, 12, 1]
   diamond-armor: [EMERALD, 6, 1]
@@ -32,7 +33,7 @@ items:
   jump: [EMERALD, 1, 1]
   invisible: [EMERALD, 2, 1]
   apple: [GOLD, 3, 1]
-  fireball: [IRON, 40, 1]
+  fireball: [GOLD, 4, 1]
   tnt: [GOLD, 8, 1]
   pearl: [EMERALD, 4, 1]
   water: [GOLD, 6, 1]
@@ -43,6 +44,13 @@ items:
   golem: [IRON, 120, 1]
   tower: [IRON, 24, 1]
   tracker: [EMERALD, 2, 1]
+  recall-scroll: [GOLD, 10, 1]
+  defense-turret: [IRON, 288, 1]
+  safety-rope: [GOLD, 12, 1]
+  crazy-pig: [GOLD, 20, 1]
+  courier: [GOLD, 12, 1]
+  wool-mask: [GOLD, 20, 1]
+  double: [GOLD, 36, 1]
 
 # 队伍升级的钻石价格。陷阱按队列中的空位递增。
 upgrades:
@@ -58,3 +66,6 @@ facilities:
   assistant: 8
   bridge: 12  # 工程师助手
   recall: 12
+
+# 保留版本标记，手动调整的烈焰弹价格将在后续启动时沿用。
+shop-version: 2

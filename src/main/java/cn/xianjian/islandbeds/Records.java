@@ -14,8 +14,24 @@ final class Records implements AutoCloseable {
     static final class Profile {
         String name="";
         int games,wins,kills,finals,beds,deaths;
+        long partialBedPoints;
         int streak,best;
         List<String> favorites;
+
+        // Derive from the existing totals, including games played before matchmaking
+        // was introduced. A real zero after one game is different from no history.
+        OptionalLong ratingHundredths(){
+            if(games<=0)return OptionalLong.empty();
+            long total=partialBedPoints+5L*beds+3L*finals+kills;
+            return OptionalLong.of(TeamBalancer.mean(total*100L,games));
+        }
+        void addGame(boolean won,int brokenBeds,int partialPoints,int finalKills,int normalKills,int timesDied){
+            games++;
+            if(won){wins++;streak++;best=Math.max(best,streak);}
+            else streak=0;
+            beds+=brokenBeds;partialBedPoints+=partialPoints;
+            finals+=finalKills;kills+=normalKills;deaths+=timesDied;
+        }
     }
     private final Map<UUID,Profile> profiles=new HashMap<>();
     private final ExecutorService io=Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon(true).name("IslandBeds-stats").factory());

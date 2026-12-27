@@ -4,7 +4,7 @@ import org.bukkit.configuration.file.FileConfiguration;
 
 final class BaseSettings {
     final int hearts,shield,repair,storeEvery,percent;
-    final int removeEvery,repairEvery,enemyAge,enemyMargin,bedMargin,channel,combat,cooldown;
+    final int removeEvery,repairEvery,enemyAge,engineerRadius,channel,scrollChannel,combat,cooldown;
     BaseSettings(FileConfiguration c){
         hearts=num(c,"bed.hearts",3,1,5);
         shield=20*num(c,"bed.shield-seconds",30,1,300);
@@ -13,12 +13,16 @@ final class BaseSettings {
         percent=num(c,"base.assistant.percent",60,1,100);
         // Reuse the previous shared interval only for clearing enemy blocks.
         removeEvery=20*num(c,"base.bridge.interval-seconds",1,1,180);
-        repairEvery=20*num(c,"base.bridge.repair-interval-seconds",2,1,180);
+        int seconds=num(c,"base.bridge.repair-interval-seconds",3,1,180);
+        // The stock 1.3.4 config still has two seconds but no shared radius.
+        if(seconds==2&&!c.isSet("base.bridge.working-radius"))seconds=3;
+        repairEvery=20*seconds;
         enemyAge=20*num(c,"base.bridge.enemy-age-seconds",60,1,3600);
-        // Pre-1.3.1 annulus keys are obsolete. Keep the 1.3.1 margin only for allied repairs.
-        enemyMargin=num(c,"base.bridge.enemy-margin",40,0,100);
-        bedMargin=num(c,"base.bridge.bed-margin",6,0,100);
+        // A distinct key keeps old rectangular and diamond settings from
+        // silently shrinking either operation when the plugin is updated.
+        engineerRadius=num(c,"base.bridge.working-radius",45,0,100);
         channel=20*num(c,"base.recall.channel-seconds",3,1,20);
+        scrollChannel=20*num(c,"base.recall.scroll-seconds",10,1,60);
         combat=20*num(c,"base.recall.combat-seconds",5,1,120);
         cooldown=20*num(c,"base.recall.cooldown-seconds",60,1,600);
     }
@@ -36,20 +40,21 @@ final class BaseSettings {
             return value/100;
         }
     }
-    /** Enemy cleanup spans all heights and includes the horizontal corners of the two-cell bed. */
-    boolean inEnemyRange(Field.Base base,int x,int z){
-        int margin=enemyMargin;
-        var foot=base.foot();
-        var head=base.head();
-        return x>=Math.min(foot.x(),head.x())-margin && x<=Math.max(foot.x(),head.x())+margin
-            && z>=Math.min(foot.z(),head.z())-margin && z<=Math.max(foot.z(),head.z())+margin;
+    /** Both operations use the union of two horizontal discs. Height is irrelevant. */
+    boolean inEngineerRange(Field.Base base,int x,int z){
+        return covers(base.foot(),x,z)||covers(base.head(),x,z);
     }
-    /** Allied repairs form two overlapping Manhattan balls about the original bed cells. */
-    boolean inRepairRange(Field.Base base,int x,int y,int z){
-        return steps(base.foot(),x,y,z)<=bedMargin || steps(base.head(),x,y,z)<=bedMargin;
+    private boolean covers(Field.Point centre,int x,int z){
+        long dx=(long)x-centre.x(),dz=(long)z-centre.z();
+        return Math.abs(dx)<=engineerRadius && Math.abs(dz)<=engineerRadius &&
+            dx*dx+dz*dz<=(long)engineerRadius*engineerRadius;
     }
-    private static int steps(Field.Point bed,int x,int y,int z){
-        return Math.abs(x-bed.x())+Math.abs(y-(int)Math.floor(bed.y()))+Math.abs(z-bed.z());
+    static long repairPriority(Field.Base base,int x,int y,int z){
+        return Math.min(distanceSquared(base.foot(),x,y,z),distanceSquared(base.head(),x,y,z));
+    }
+    private static long distanceSquared(Field.Point point,int x,int y,int z){
+        long dx=(long)x-point.x(),dy=(long)y-(int)Math.floor(point.y()),dz=(long)z-point.z();
+        return dx*dx+dy*dy+dz*dz;
     }
     boolean removable(int placedAt,int now){return (long)now-placedAt>=enemyAge;}
 }

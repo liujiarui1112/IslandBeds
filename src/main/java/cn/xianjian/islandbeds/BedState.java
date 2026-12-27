@@ -14,6 +14,8 @@ final class BedState {
     }
     boolean standing(){return hearts>0;}
     int hearts(){return hearts;}
+    // For a successful, non-final strike only. Final breaks already count in 'beds'.
+    int partialPoints(){return hearts==1?4:3;}
     boolean repaired(){return repaired;}
     int remaining(int now){return Math.max(0,until-now);}
     boolean canRepair(){return !retired && !repaired && hearts<max;}
