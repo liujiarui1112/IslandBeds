@@ -57,7 +57,7 @@ final class TaskSites {
         })).orElseThrow();
         List<Point> stops=new ArrayList<>();
         addClosest(stops,b.foot());
-        addClosest(stops,b.forge());
+        addClosest(stops,b.forge().x(),b.forge().y(),b.forge().z());
         var shop=b.items();
         addClosest(stops,new Point((int)Math.round(shop.x()+shop.dx()*2),shop.y(),(int)Math.round(shop.z()+shop.dz()*2)));
         addClosest(stops,b.chest());
@@ -65,10 +65,14 @@ final class TaskSites {
         patrol=List.copyOf(stops);
     }
     private void addClosest(List<Point> stops,Point want){
+        addClosest(stops,want.x(),want.y(),want.z());
+    }
+    private void addClosest(List<Point> stops,double x,double y,double z){
         var p=floor.stream().min(Comparator.comparingDouble(candidate->{
             double penalty=stops.stream().anyMatch(other->distance2(candidate,other)<6)?1000:0;
             if(stops.contains(candidate))penalty+=10000;
-            return penalty+distance2(want,candidate);
+            double u=x-candidate.x(),v=y-candidate.y(),w=z-candidate.z();
+            return penalty+u*u+v*v+w*w;
         })).orElseThrow();
         stops.add(p);
     }

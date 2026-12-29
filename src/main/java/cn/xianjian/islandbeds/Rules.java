@@ -20,7 +20,20 @@ final class Rules {
     final long emeraldSpeed;
     final Set<String> allowed;
     final List<String> rotation;
-    static final List<String> MAPS = List.of("jurassic","ashore","invasion","dreamgrove-v2","eastwood","build-site");
+    static final List<String> MAPS = List.copyOf(Field.CATALOGUE.keySet());
+    private static final List<String> PREVIOUS = List.of("jurassic","ashore","invasion","dreamgrove-v2","eastwood","build-site");
+    static List<String> rotationOf(List<String> configured) {
+        if(configured.isEmpty())throw new IllegalArgumentException("rotation 不能为空");
+        // Accept the unchanged six-map configuration without modifying the server's config.yml.
+        if(configured.equals(List.of("all")) || configured.equals(PREVIOUS))return MAPS;
+        var selected=new LinkedHashSet<String>();
+        for(String raw:configured){
+            String id=Field.resolve(raw);
+            if(MAPS.contains(id))selected.add(id);
+            else if(!PREVIOUS.contains(id))throw new IllegalArgumentException("rotation 含未知地图 "+raw);
+        }
+        return selected.isEmpty()?MAPS:List.copyOf(selected);
+    }
     static final String[] STAGES = {"钻石 II", "绿宝石 II", "钻石 III", "绿宝石 III", "全场拆床", "禁止复活 · 缩圈", "时间到"};
     static final String[] ROMAN = {"I","II","III","IV","V"};
 
@@ -30,7 +43,10 @@ final class Rules {
         fireballBreak=cfg.getDouble("fireball.break-radius",.60);
         if(!(fireballPush>=0&&fireballPush<=3&&fireballBreak>=0&&fireballBreak<=3))
             throw new IllegalArgumentException("烈焰弹系数须在 0 至 3 之间");
-        golemDamage=cfg.getDouble("golem.damage-multiplier",.75);
+        // Paper overlays bundled defaults on old files, so check the saved version explicitly.
+        double melee=cfg.getDouble("golem.damage-multiplier",.85);
+        boolean oldGuard=!cfg.contains("config-version",true)||cfg.getInt("config-version")<4;
+        golemDamage=oldGuard&&melee==.75 ? .85 : melee;
         if(!(golemDamage>=0&&golemDamage<=3))
             throw new IllegalArgumentException("铁傀儡伤害系数须在 0 至 3 之间");
         autoLobby = cfg.getBoolean("lobby-on-join");
@@ -46,8 +62,7 @@ final class Rules {
         finish = number(cfg,"victory-seconds",2,90)*20;
         split = cfg.getBoolean("resources.split-team-forge",true);
         allowed = new HashSet<>(cfg.getStringList("allow-commands"));
-        rotation = List.copyOf(new LinkedHashSet<>(cfg.getStringList("rotation")));
-        if (rotation.isEmpty() || !MAPS.containsAll(rotation)) throw new IllegalArgumentException("rotation 含未知地图或为空");
+        rotation=rotationOf(cfg.getStringList("rotation"));
         multiplier = cfg.getDouble("resources.multiplier");
         // Paper supplies the new bundled defaults even on older installations.
         // Inspect explicit keys so a JAR-only upgrade halves the old rate exactly
@@ -63,18 +78,23 @@ final class Rules {
         gold = number(cfg,"resources.gold-ticks",1,72000);
         diamond = seconds(cfg,"diamond-seconds",3);
         emerald = seconds(cfg,"emerald-seconds",3);
-        forgeEmerald = seconds(cfg,"forge-emerald-seconds",2);
-        forgeDiamond=cfg.contains("resources.forge-diamond-seconds")?seconds(cfg,"forge-diamond-seconds",3):new int[]{1200,900,600};
+        forgeEmerald=forgeTicks(cfg,"forge-emerald-seconds",3,emeraldMultiplier);
+        forgeDiamond=cfg.contains("resources.forge-diamond-seconds")?
+                forgeTicks(cfg,"forge-diamond-seconds",4,1):new int[]{1200,900,600,300};
         forgeDiamondCap=cfg.contains("resources.limits.forge-diamond")?cap(cfg,"forge-diamond"):4;
-        var rates = cfg.getDoubleList("resources.forge-factors");
-        if (rates.size()!=5 || rates.getFirst()!=1.0) throw new IllegalArgumentException("forge-factors 需 5 项，并以 1.0 开头");
-        speeds = new long[5];
-        for(int i=0;i<5;i++) {
+        var rates = new ArrayList<>(cfg.getDoubleList("resources.forge-factors"));
+        if(rates.size()==5)rates.add(4.0);
+        if(rates.size()!=6 || rates.getFirst()!=1.0)throw new IllegalArgumentException("forge-factors 需 6 项，并以 1.0 开头");
+        speeds = new long[rates.size()];
+        for(int i=0;i<rates.size();i++) {
             double r=rates.get(i);
             if (!(r>=0.1 && r<=32)) throw new IllegalArgumentException("熔炉系数越界");
             speeds[i]=Math.round(UNIT*multiplier*r);
         }
-        ironCap=cap(cfg,"iron"); goldCap=cap(cfg,"gold"); diamondCap=cap(cfg,"diamond");
+        ironCap=cap(cfg,"iron"); goldCap=cap(cfg,"gold");
+        int islandLimit=cap(cfg,"diamond");
+        // Earlier installations have diamond: 8 in their saved config.yml.
+        diamondCap=islandLimit==8&&BaseSettings.legacyEconomy(cfg)?12:islandLimit;
         emeraldCap=cap(cfg,"emerald"); forgeCap=cap(cfg,"forge-emerald");
         String[] keys={"diamond-ii","emerald-ii","diamond-iii","emerald-iii","beds-gone","shrinking-border","end"};
         events = new int[keys.length];
@@ -98,6 +118,20 @@ final class Rules {
         return v;
     }
     private static int cap(FileConfiguration cfg,String key){return number(cfg,"resources.limits."+key,1,64);}
+    private static int[] forgeTicks(FileConfiguration cfg,String key,int n,double multiplier){
+        var values=new ArrayList<>(cfg.getDoubleList("resources."+key));
+        // Upgrade an existing four-tier installation in memory. These values
+        // are pre-multiplier seconds, so subtract 15 seconds of real game time.
+        if(values.size()==n-1)values.add(Math.max(1.0,values.getLast()-15*multiplier));
+        if(values.size()!=n)throw new IllegalArgumentException(key+" 数量不正确");
+        int[] ticks=new int[n];
+        for(int i=0;i<n;i++){
+            double seconds=values.get(i);
+            if(!(seconds>=1&&seconds<=3600))throw new IllegalArgumentException(key+" 需介于 1 和 3600 秒");
+            ticks[i]=(int)Math.round(seconds*20);
+        }
+        return ticks;
+    }
     private static int[] seconds(FileConfiguration cfg,String key,int n) {
         int[] r=cfg.getIntegerList("resources."+key).stream().mapToInt(Integer::intValue).toArray();
         if(r.length!=n)throw new IllegalArgumentException(key+" 数量不正确");

@@ -76,14 +76,14 @@ final class BaseTest {
             var r=new BaseSettings(c);
             assertEquals(3,r.hearts);assertEquals(600,r.shield);assertEquals(400,r.repair);
             assertEquals(60,r.channel);assertEquals(100,r.combat);assertEquals(1200,r.cooldown);
-            assertEquals(600,r.storeEvery);assertEquals(60,r.percent);
+            assertEquals(200,r.storeEvery);assertEquals(75,r.percent);
             assertEquals(20,r.removeEvery);assertEquals(60,r.repairEvery);
             assertEquals(1200,r.enemyAge);
             assertFalse(r.removable(400,1599));assertTrue(r.removable(400,1600));
             assertEquals(45,r.engineerRadius);
         }
         var shop=read("/shop.yml");
-        assertEquals(8,shop.getInt("facilities.assistant"));
+        assertEquals(10,shop.getInt("facilities.assistant"));
         assertEquals(12,shop.getInt("facilities.bridge"));
         assertEquals(12,shop.getInt("facilities.recall"));
         var c=read("/config.yml");
@@ -94,7 +94,7 @@ final class BaseTest {
             return new com.google.gson.Gson().fromJson(reader,Field[].class);
         }
     }
-    @Test void unionOfTwoDiscsIncludesBothCapsOnAllTwentyFourIslands()throws Exception{
+    @Test void unionOfTwoDiscsIncludesBothCapsOnAllIslands()throws Exception{
         BaseSettings r=new BaseSettings(read("/config.yml"));int n=0;
         for(var map:arenas())for(var base:map.bases()){
             n++;
@@ -111,7 +111,7 @@ final class BaseTest {
             assertFalse(r.inEngineerRange(base,b.x()+28*dx+36*dz,b.z()+28*dz-36*dx));
             assertFalse(r.inEngineerRange(base,a.x()+40,a.z()+40));
         }
-        assertEquals(24,n);
+        assertEquals(100,n);
     }
     @Test void engineerLegacyKeysCannotShrinkTheNewSharedRadius(){
         var cfg=new YamlConfiguration();
@@ -174,7 +174,7 @@ final class BaseTest {
     }
     @Test void assistantMovesExistingItemsWithSeparateFractionalRemainders(){
         var random=new Random(42);
-        for(int pct:new int[]{1,33,60,100}){
+        for(int pct:new int[]{1,33,60,75,100}){
             var carry=new BaseSettings.Share();
             int available=0,moved=0;
             for(int i=0;i<10000;i++){

@@ -14,7 +14,7 @@ final class FunItemsTest {
         assertEquals(5*20,Copies.LIFE);
         assertEquals(5,Courier.LIMIT);
         assertEquals(3*20,Courier.CHANNEL);
-        assertEquals(30*20,Courier.COOLDOWN);
+        assertEquals(15*20,Courier.COOLDOWN);
         assertEquals(60*20,Deliveries.WAIT_TICKS);
     }
     @Test void parrotMovesFourPerSecondInThreeDimensionsAndStopsAtArrival(){

@@ -45,8 +45,8 @@ final class TaskField {
 
     TaskField(BaseTasks service,BaseTasks.Contract c){
         this.service=service;game=service.game;contract=c;round=c.round;
-        sites=game.plugin.worlds.taskSites.get(c.team.base);
-        terrain=game.plugin.worlds.centers.get(game.map.id());
+        sites=game.layout.sites().get(c.team.base.color());
+        terrain=game.layout.center();
         edge=sites.edge.at(game.world);
         if(round.selected==Kind.PATROL||round.selected==Kind.SOUL){
             boolean soul=round.selected==Kind.SOUL;

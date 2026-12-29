@@ -3,7 +3,6 @@ package cn.xianjian.islandbeds;
 import com.google.gson.Gson;
 import org.bukkit.*;
 import org.bukkit.block.Block;
-import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -23,6 +22,11 @@ record Field(String id,String name,int waitingY,int limit,int voidY,int ceiling,
         Location facing(World w,Point target) {
             return at(w).setDirection(new Vector(target.x-x,0,target.z-z));
         }
+    }
+    /** Centre of the entire forge pad. Even spans place the origin between blocks. */
+    record Forge(double x,double y,double z){
+        Location at(World world){return new Location(world,x+.5,y,z+.5);}
+        double horizontal(Location p){return Math.hypot(x+.5-p.getX(),z+.5-p.getZ());}
     }
     /** The same block-centre convention as Point, with half-cell offsets for even-width counters. */
     record Stall(double x,double y,double z,int dx,int dz,double sign) {
@@ -46,7 +50,7 @@ record Field(String id,String name,int waitingY,int limit,int voidY,int ceiling,
             return u*u+v*v<4;
         }
     }
-    record Base(Side color,Point foot,Point head,Point chest,Point ender,Point spawn,Point forge,Stall items,Stall upgrades) {
+    record Base(Side color,Point foot,Point head,Point chest,Point ender,Point spawn,Forge forge,Stall items,Stall upgrades) {
         boolean bed(Block b){return foot.same(b)||head.same(b);}
         boolean near(Location l){return spawn.distance2(l)<17*17 || foot.distance2(l)<11*11;}
         Location start(World w){return spawn.facing(w,foot);}
@@ -73,7 +77,7 @@ record Field(String id,String name,int waitingY,int limit,int voidY,int ceiling,
         }
         Location start(World w,int slot) {
             var pos=start(w);
-            // All 24 team spawns have a clear cross of five floor blocks. Keep one
+            // All team spawns have a clear cross of five floor blocks. Keep one
             // player at the anchor, two at its sides, and the last one behind.
             int x=foot.x-spawn.x,z=foot.z-spawn.z;
             int fx=Math.abs(x)>Math.abs(z)?Integer.signum(x):0;
@@ -93,18 +97,32 @@ record Field(String id,String name,int waitingY,int limit,int voidY,int ceiling,
                 || chest.distance2(l)<1.8 || ender.distance2(l)<1.8;
         }
     }
-    static Map<String,Field> load(JavaPlugin plugin) throws IOException {
+    // Load the small index once. Terrain belongs to its live match, never to this index.
+    static final Map<String,Field> CATALOGUE=load();
+    private static Map<String,Field> load() {
         var map=new LinkedHashMap<String,Field>();
-        try(var r=new InputStreamReader(Objects.requireNonNull(plugin.getResource("maps/arenas.json")),StandardCharsets.UTF_8)) {
+        var names=new HashSet<String>();
+        try(var r=new InputStreamReader(Objects.requireNonNull(Field.class.getResourceAsStream("/maps/arenas.json")),StandardCharsets.UTF_8)) {
             for(var f:new Gson().fromJson(r,Field[].class)) {
-                if(f.diamonds.size()!=4 || f.emeralds.size()!=2 || f.bases.size()!=4 ||
-                    f.bases.stream().map(Base::color).distinct().count()!=4 || !Rules.MAPS.contains(f.id))
+                if(f.diamonds.isEmpty() || f.emeralds.isEmpty() || f.bases.size()!=4 ||
+                    new HashSet<>(f.diamonds).size()!=f.diamonds.size() || new HashSet<>(f.emeralds).size()!=f.emeralds.size() ||
+                    !Collections.disjoint(f.diamonds,f.emeralds) ||
+                    f.bases.stream().map(Base::color).distinct().count()!=4 ||
+                    !f.id.matches("[a-z0-9-]+") || f.name.isBlank() || !names.add(f.name) ||
+                    map.putIfAbsent(f.id,f)!=null)
                     throw new IOException("场地参数不完整 "+f.id);
-                map.put(f.id,f);
             }
-        }
-        if(!map.keySet().containsAll(Rules.MAPS))throw new IOException("缺少地图");
-        return map;
+            if(map.isEmpty())throw new IOException("缺少地图");
+        } catch(IOException error){throw new UncheckedIOException(error);}
+        return Collections.unmodifiableMap(map);
+    }
+    static String resolve(String input){
+        String id=input.strip().toLowerCase(Locale.ROOT).replace(' ','-');
+        if(CATALOGUE.containsKey(id))return id;
+        String compact=id.replace("-","");
+        for(var field:CATALOGUE.values())
+            if(field.name.replace(" ","").equals(compact))return field.id;
+        return id;
     }
     Location waiting(World w){return new Location(w,.5,waitingY+.08,.5,0,7);}
     Location waiting(World w,int slot){

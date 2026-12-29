@@ -35,6 +35,7 @@ final class Catalog {
         var changes=ShopUpgrade.apply(cfg);
         for(var facility:Squad.Facility.values()) {
             int price=cfg.getInt("facilities."+facility.key,facility.price);
+            if(facility==Squad.Facility.ASSISTANT&&price==8&&cfg.getInt("shop-version",0)<3)price=facility.price;
             if(price<1||price>256)throw new IOException("设施价格需为 1 至 256 颗钻石 "+facility.key);
             facilities.put(facility,price);
         }
@@ -76,7 +77,14 @@ final class Catalog {
         add(Page.GEAR,"milk","潜行牛奶",Material.MILK_BUCKET,"饮用后 30 秒不触发陷阱");
         add(Page.GEAR,"sponge","海绵",Material.SPONGE,"吸收附近由玩家放置的水");
         add(Page.GEAR,"silverfish","蠹虫雪球",Material.SNOWBALL,"落地召唤蠹虫，追击敌人 15 秒");
-        add(Page.GEAR,"golem","铁傀儡守卫",Material.IRON_GOLEM_SPAWN_EGG,"对准地面右键，守卫 60 秒");
+        double melee=plugin.rules.golemDamage;
+        add(Page.GEAR,"golem","铁傀儡守卫",Material.IRON_GOLEM_SPAWN_EGG,
+            "右键地面召唤，时长和伤害按召唤点确定",
+            "§a"+GuardZone.HOME.describe(melee),
+            "§e"+GuardZone.PUBLIC.describe(melee),
+            "§c"+GuardZone.ENEMY.describe(melee),
+            "搜索 "+GuardTargets.RANGE+" 格，优先攻击 "+GuardTargets.CLOSE+" 格内的敌方玩家",
+            "其次攻击敌方铁傀儡，最后追击最近的敌方玩家");
         add(Page.GEAR,"tower","速建塔",Material.CHEST,"对准地面右键，搭起带梯子的羊毛塔");
         add(Page.GEAR,"tracker","追踪指南针",Material.COMPASS,"右键切换目标队，指向最近的存活敌人");
         var base=plugin.rules.base;
@@ -102,7 +110,7 @@ final class Catalog {
             "可爬高 2 格，撞到敌人会轻微击退");
         add(Page.FUN,"courier","快递鹦鹉",Material.PARROT_SPAWN_EGG,
             "右键寄给存活队友或本队箱，同种最多 5 个",
-            "打包 3 秒，受伤中断。起飞后冷却 30 秒",
+            "打包 3 秒，受伤中断。起飞后冷却 "+Courier.COOLDOWN/20+" 秒",
             "每秒飞 4 格，队友右键面前的鹦鹉取件",
             "阵亡、退场或送到 60 秒后，余货转送队伍箱");
         add(Page.FUN,"wool-mask","羊毛伪装",Material.RABBIT_HIDE,
@@ -118,8 +126,9 @@ final class Catalog {
             else price(cfg,g,g.id);
         }
         for(String id:List.of("sharp","protection","haste","forge","heal","traps")){
-            int len=switch(id){case "protection","forge"->4;case "haste"->2;case "traps"->3;default->1;};
-            var a=cfg.getIntegerList("upgrades."+id);
+            int len=switch(id){case "forge"->5;case "protection"->4;case "haste"->2;case "traps"->3;default->1;};
+            var a=new ArrayList<>(cfg.getIntegerList("upgrades."+id));
+            if(id.equals("forge")&&a.size()==4)a.add(20);
             if(a.size()!=len||a.stream().anyMatch(n->n<1||n>256))throw new IOException("升级配置错误 "+id);
             upgrades.put(id,List.copyOf(a));
         }

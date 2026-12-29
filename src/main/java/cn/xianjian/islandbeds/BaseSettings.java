@@ -9,8 +9,11 @@ final class BaseSettings {
         hearts=num(c,"bed.hearts",3,1,5);
         shield=20*num(c,"bed.shield-seconds",30,1,300);
         repair=20*num(c,"bed.repair-seconds",20,1,60);
-        storeEvery=20*num(c,"base.assistant.interval-seconds",30,1,120);
-        percent=num(c,"base.assistant.percent",60,1,100);
+        int cycle=num(c,"base.assistant.interval-seconds",10,1,120);
+        int ratio=num(c,"base.assistant.percent",75,1,100);
+        boolean previous=legacyEconomy(c)&&cycle==30&&ratio==60;
+        storeEvery=20*(previous?10:cycle);
+        percent=previous?75:ratio;
         // Reuse the previous shared interval only for clearing enemy blocks.
         removeEvery=20*num(c,"base.bridge.interval-seconds",1,1,180);
         int seconds=num(c,"base.bridge.repair-interval-seconds",3,1,180);
@@ -25,6 +28,10 @@ final class BaseSettings {
         scrollChannel=20*num(c,"base.recall.scroll-seconds",10,1,60);
         combat=20*num(c,"base.recall.combat-seconds",5,1,120);
         cooldown=20*num(c,"base.recall.cooldown-seconds",60,1,600);
+    }
+    static boolean legacyEconomy(FileConfiguration c){
+        // Ignore Paper's new JAR defaults when checking the saved file version.
+        return !c.contains("config-version",true)||c.getInt("config-version")<3;
     }
     private static int num(FileConfiguration c,String path,int value,int min,int max){
         int n=c.getInt(path,value);

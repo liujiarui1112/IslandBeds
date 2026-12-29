@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.logging.Level;
 
-/** Only immutable strings cross onto the disk writer. Writes are ordered and atomic. */
+/** Only immutable snapshots cross onto the disk writer. Writes are ordered and atomic. */
 final class Records implements AutoCloseable {
     static final class Profile {
         String name="";
@@ -18,14 +18,43 @@ final class Records implements AutoCloseable {
         int streak,best;
         List<String> favorites;
 
-        // Derive from the existing totals, including games played before matchmaking
-        // was introduced. A real zero after one game is different from no history.
+        // Newest first. Older files may have neither field. An empty team is a
+        // real solo round and pushes an earlier pairing one step out of memory.
+        List<Long> recentPoints;
+        List<List<UUID>> recentTeams;
+        // Factors correspond to newest raw scores. Missing old factors mean 1.0.
+        List<Integer> recentFactors;
+        long sizeCorrection;
+
+        private long total(){return MatchRating.points(beds,partialBedPoints,finals,kills);}
+
+        // Lifetime value stays separate from the form used to create a team.
         OptionalLong ratingHundredths(){
             if(games<=0)return OptionalLong.empty();
-            long total=partialBedPoints+5L*beds+3L*finals+kills;
-            return OptionalLong.of(TeamBalancer.mean(total*100L,games));
+            return OptionalLong.of(TeamBalancer.mean(total()*100L,games));
         }
-        void addGame(boolean won,int brokenBeds,int partialPoints,int finalKills,int normalKills,int timesDied){
+        TeamBalancer.History<UUID> history(){
+            return new TeamBalancer.History<>(games,
+                MatchRating.form(games,total(),recentPoints,sizeCorrection,recentFactors),recentTeams);
+        }
+        private static <T> List<T> prepend(T item,List<T> old,int cap){
+            var result=new ArrayList<T>(cap);
+            result.add(item);
+            if(old!=null)result.addAll(old.subList(0,Math.min(cap-1,old.size())));
+            return result;
+        }
+        void addGame(boolean won,int brokenBeds,int partialPoints,int finalKills,int normalKills,int timesDied,
+                     UUID... teammates){
+            addWeighted(SizeLearning.ONE,won,brokenBeds,partialPoints,finalKills,normalKills,timesDied,teammates);
+        }
+        void addWeighted(int factor,boolean won,int brokenBeds,int partialPoints,int finalKills,int normalKills,
+                         int timesDied,UUID... teammates){
+            if(factor<SizeLearning.MIN||factor>SizeLearning.MAX)throw new IllegalArgumentException("invalid factor");
+            long score=MatchRating.points(brokenBeds,partialPoints,finalKills,normalKills);
+            recentPoints=prepend(score,recentPoints,MatchRating.WINDOW);
+            recentFactors=prepend(factor,recentFactors,MatchRating.WINDOW);
+            sizeCorrection+=score*(factor-SizeLearning.ONE);
+            recentTeams=prepend(List.of(teammates),recentTeams,MatchRating.TEAM_MEMORY);
             games++;
             if(won){wins++;streak++;best=Math.max(best,streak);}
             else streak=0;
@@ -38,10 +67,35 @@ final class Records implements AutoCloseable {
     private final Path dir;
     private final JavaPlugin plugin;
     private final Gson gson=new GsonBuilder().setPrettyPrinting().create();
+    private final Gson compact=new Gson();
+    private final SizeLearning learning;
+    private final Path learningFile;
     Records(JavaPlugin plugin)throws IOException {
         this.plugin=plugin;
         dir=plugin.getDataFolder().toPath().resolve("players");
         Files.createDirectories(dir);
+        learningFile=dir.resolveSibling("matchmaking.json");
+        learning=loadLearning();
+    }
+    private SizeLearning loadLearning(){
+        if(Files.isRegularFile(learningFile)){
+            try{
+                var saved=compact.fromJson(Files.readString(learningFile),SizeLearning.State.class);
+                return new SizeLearning(saved);
+            } catch(IOException|RuntimeException ex){
+                plugin.getLogger().log(Level.WARNING,"无法读取人数修正数据，将使用中性系数重新学习。",ex);
+            }
+        }
+        return new SizeLearning();
+    }
+    int sizeFactor(int starters){return learning.factor(starters);}
+    void learn(int starters,Map<UUID,Long> scores){
+        if(!learning.observe(starters,scores))return;
+        var state=learning.snapshot();
+        io.execute(()->{
+            try{write(learningFile,compact.toJson(state));}
+            catch(IOException|RuntimeException ex){plugin.getLogger().log(Level.SEVERE,"人数修正数据保存失败",ex);}
+        });
     }
     Profile player(Player p){Profile v=get(p.getUniqueId());v.name=p.getName();return v;}
     Profile get(UUID id) {

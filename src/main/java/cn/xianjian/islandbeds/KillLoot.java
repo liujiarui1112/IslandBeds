@@ -12,11 +12,11 @@ final class KillLoot {
 
     static Split split(int total) {
         if(total<0)throw new IllegalArgumentException("Negative resource count");
-        if(total==0)return new Split(0,0);
-        // Round 2/5 and 1/5 of the same total to nearest integers. The remainder is lost.
-        int reward=(int)((2L*total+2)/5);
-        if(reward==0)return new Split(1,0);
-        return new Split(reward,(int)((total+2L)/5));
+        // Round 50% and 20% independently from this material's total. Odd halves
+        // go to the killer (including a single unit). Only the remainder is lost.
+        int reward=(int)((total+1L)/2);
+        int saved=(int)((total+2L)/5);
+        return new Split(reward,saved);
     }
 
     private final EnumMap<Material,Integer> pending=new EnumMap<>(Material.class);

@@ -12,7 +12,7 @@ import java.util.*;
 /** Player-built terrain, limited-duration projectiles and defenders for one world. */
 final class Powers {
     private record Missile(Projectile projectile,Fighter owner,int expires){}
-    private record Guard(Mob mob,Fighter owner,int expires){}
+    private record Guard(Mob mob,Fighter owner,int expires,double meleeMultiplier){}
     private final Match game;
     private final World world;
     private final CenterZone central;
@@ -33,7 +33,7 @@ final class Powers {
         BLOCKS=Set.copyOf(blocks);
     }
     Powers(Match game){
-        this.game=game;world=game.world;central=game.plugin.worlds.centers.get(game.map.id());
+        this.game=game;world=game.world;central=game.layout.center();
         turrets=new Turrets(game);
     }
     boolean buildable(Block b) {
@@ -315,7 +315,37 @@ final class Powers {
         m.setCustomNameVisible(true);
         var max=m.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
         if(max!=null){max.setBaseValue(large?36:8);m.setHealth(max.getValue());}
-        guards.put(m.getUniqueId(),new Guard(m,owner,game.age+(large?1200:300)));
+        int seconds=15;
+        double melee=1;
+        if(large){
+            var zone=game.layout.homes().guardZone(owner.team.side,at.getBlockX(),at.getBlockZ());
+            seconds=zone.seconds;
+            melee=zone.damage(game.rules.golemDamage);
+        }
+        Guard guard=new Guard(m,owner,game.age+seconds*20,melee);
+        guards.put(m.getUniqueId(),guard);
+        guardName(guard);
+    }
+    double guardMeleeMultiplier(IronGolem mob){
+        Guard g=guards.get(mob.getUniqueId());
+        return g==null ? 1 : g.meleeMultiplier;
+    }
+    private void guardName(Guard g) {
+        int left=(g.expires-game.age+19)/20;
+        g.mob.customName(Ui.c(g.owner.team.side.tint+(g.mob instanceof IronGolem?"守卫":"蠹虫")+" §f"+left+"s"));
+    }
+    private void tickGuards(){
+        if(guards.isEmpty())return;
+        for(var it=guards.values().iterator();it.hasNext();){
+            Guard g=it.next();
+            if(!active(g)){
+                g.mob.remove();it.remove();continue;
+            }
+            if((g.expires-game.age)%20==0)guardName(g);
+            if(game.age%10!=0)continue;
+            LivingEntity target=guardTargets(g).preferred();
+            if(!Objects.equals(g.mob.getTarget(),target))g.mob.setTarget(target);
+        }
     }
     boolean executeGuard(Entity target,Fighter attacker){
         Guard guard=guards.get(target.getUniqueId());
@@ -333,11 +363,36 @@ final class Powers {
         if(e==null)return null;
         var guard=guards.get(e.getUniqueId());return guard!=null?guard.owner:explosives.get(e.getUniqueId());
     }
-    boolean permitTarget(Entity entity,Entity target) {
-        Guard g=guards.get(entity.getUniqueId());
-        if(g==null||!(target instanceof Player p))return false;
+    private boolean active(Guard g) {
+        return g!=null&&game.age<g.expires&&!g.owner.team.eliminated&&g.mob.isValid()&&!g.mob.isDead()
+            &&g.mob.getWorld()==world&&g.mob.getY()>=game.map.voidY();
+    }
+    private boolean enemyPlayer(Guard g,Player p) {
         Fighter f=game.member(p);
         return game.canPlay(f)&&f.team!=g.owner.team&&!p.hasPotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY);
+    }
+    private GuardTargets<LivingEntity> guardTargets(Guard g) {
+        var options=new GuardTargets<LivingEntity>();
+        Location at=g.mob.getLocation();
+        for(Player p:world.getNearbyPlayers(at,GuardTargets.RANGE)){
+            if(enemyPlayer(g,p))options.player(p,at.distanceSquared(p.getLocation()));
+        }
+        if(g.mob instanceof IronGolem&&guards.size()>1){
+            for(IronGolem other:world.getNearbyEntitiesByType(IronGolem.class,at,GuardTargets.RANGE)){
+                Guard rival=guards.get(other.getUniqueId());
+                if(active(rival)&&rival.owner.team!=g.owner.team)options.golem(other,at.distanceSquared(other.getLocation()));
+            }
+        }
+        return options;
+    }
+    boolean permitTarget(Entity entity,LivingEntity target) {
+        Guard g=guards.get(entity.getUniqueId());
+        if(!active(g))return false;
+        boolean player=target instanceof Player p&&enemyPlayer(g,p);
+        if(!(g.mob instanceof IronGolem)||guards.size()==1)return player;
+        if(!player&&!(target instanceof IronGolem))return false;
+        // Native retaliation must obey the same priorities as the regular scan.
+        return guardTargets(g).allows(target,player);
     }
     int pending(Squad t){return (int)repairs.values().stream().filter(x->x.team==t).count();}
     private Built forget(Block b){
@@ -415,8 +470,10 @@ final class Powers {
         var floor=new HashMap<BridgePaths.Cell,Side>();
         for(var e:owners.entrySet()){
             Block b=e.getKey();
-            if(b.getType()!=e.getValue().data.getMaterial()||!b.getType().isSolid())continue;
-            floor.put(pos(b),switch(b.getType()){
+            if(!central.pathColumn(b.getX(),b.getZ()))continue;
+            Material type=b.getType();
+            if(type!=e.getValue().data.getMaterial()||!type.isSolid())continue;
+            floor.put(pos(b),switch(type){
                 case RED_WOOL -> Side.R;
                 case BLUE_WOOL -> Side.B;
                 case LIME_WOOL -> Side.G;
@@ -428,8 +485,9 @@ final class Powers {
         // A scheduled cleanup never awards inventory or queues automatic rebuilding.
         repairs.keySet().removeIf(this::center);
         int count=0;
-        for(Block b:new ArrayList<>(placed)){
-            if(!center(b)||keep.contains(pos(b)))continue;
+        var clearing=new ArrayList<Block>();
+        for(Block b:placed)if(center(b)&&!keep.contains(pos(b)))clearing.add(b);
+        for(Block b:clearing){
             var data=forget(b);
             if(data!=null&&b.getType()!=data.data.getMaterial())continue;
             if(data==null&&b.getType()!=Material.TNT&&b.getType()!=Material.SPONGE&&b.getType()!=Material.WET_SPONGE)continue;
@@ -463,22 +521,7 @@ final class Powers {
             }
             if(m.projectile instanceof Egg)bridge(m.projectile,m.owner);
         }
-        if(game.age%10==0) {
-            for(var it=guards.values().iterator();it.hasNext();) {
-                var g=it.next();Mob m=g.mob;
-                if(!m.isValid()||game.age>=g.expires||g.owner.team.eliminated||m.getY()<game.map.voidY()){
-                    m.remove();it.remove();continue;
-                }
-                m.customName(Ui.c(g.owner.team.side.tint+(m instanceof IronGolem?"守卫":"蠹虫")+" §f"+((g.expires-game.age+19)/20)+"s"));
-                Player target=null;double best=18*18;
-                for(Player p:world.getNearbyPlayers(m.getLocation(),18)) {
-                    if(!permitTarget(m,p))continue;
-                    double distance=m.getLocation().distanceSquared(p.getLocation());
-                    if(distance<best){target=p;best=distance;}
-                }
-                if(m.getTarget()!=target)m.setTarget(target);
-            }
-        }
+        tickGuards();
         if(game.age%100==0){
             water.removeIf(b->b.getType()!=Material.WATER);
             placed.removeIf(b->b.getType().isAir());

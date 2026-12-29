@@ -1,4 +1,6 @@
 # 云岛起床战争 · Paper 26.2
+# 用于识别旧版资源助手、钻石存量及铁傀儡伤害的默认值。
+config-version: 4
 # 修改后完整重启服务端。仅有 4v4v4v4，2～16 人均可开局，每队不超过 4 人。
 # 2～3 人各自成队。无人队不设床。单人队的两种复活名额独立。
 # 场上只剩一队时立即结算，未使用的灵能或复活名额不会延长比赛。
@@ -6,7 +8,8 @@
 lobby-on-join: false
 
 # 每轮按顺序使用下一张空闲地图。允许同时开多场，同一张图同时只开一场。
-rotation: [jurassic, ashore, invasion, dreamgrove-v2, eastwood, build-site]
+# all 使用内置的 25 张地图。自选示例 [carapace, pumpkin-bay, invasion]。管理员用 /bw maps 查看编号和地图 ID。
+rotation: [all]
 # 2～3 人只在全员准备后开始。4 人也可全员提前开始。倒计时只缩短，低于 4 人才取消。
 queue:
   four-to-seven-seconds: 60
@@ -26,11 +29,11 @@ bed:
   repair-seconds: 20
 
 # 团队升级中的三项设施，价格在 shop.yml。资源助手只搬运基地当前无人捡取的铁、金、钻石和绿宝石。
-# 各类小数余量独立累计。队伍箱每页 54 格，满后自动增加页数，不设自动收集上限。
+# 各类小数余量独立累计。队伍箱首行翻页，每页 45 格，满页自动扩容。
 base:
   assistant:
-    interval-seconds: 30
-    percent: 60
+    interval-seconds: 10
+    percent: 75
   bridge:
     # 工程师助手独立计时。interval-seconds 控制清敌方，repair-interval-seconds 控制补己方。
     # 拆敌方、修己方共用床头与床尾水平圆形范围的并集，不限高度。
@@ -58,7 +61,8 @@ quick-bridge:
 resources:
   # 基地铁金、公共钻石均为 1.5 倍。绿宝石按 0.5 倍生成。
   multiplier: 1.5
-  # 中岛 I～III 每 112、80、56 秒一颗。基地熔炉 III、IV 每 120、60 秒一颗。
+  # 公共矿按全图每轮 4 钻石、2 绿宝石分配。绿宝石 I～III 每 112、80、56 秒一轮。
+  # 单绿宝石点间隔减半，三点每轮随机选两处。基地熔炉 III～V 每 120、60、45 秒一颗。
   # 旧配置仅有 emerald-multiplier 时读取其一半，明确设置 emerald-rate 后直接采用新值。
   emerald-rate: 0.5
   # 以下是应用倍率之前的基准值。等级 I、II、III 分别对应数组的三个数字。
@@ -66,16 +70,16 @@ resources:
   gold-ticks: 100
   diamond-seconds: [30, 24, 12]
   emerald-seconds: [56, 40, 28]
-  forge-emerald-seconds: [60, 30]
-  # 熔炉 II、III、IV 的实际产钻间隔（秒），不再叠加公共矿倍率。每颗基地钻石仅能拾取一次。
-  forge-diamond-seconds: [60, 45, 30]
-  # 本岛熔炉在未升级、铁、金、绿宝石、熔火等级的铁金产量系数。
-  forge-factors: [1.0, 1.5, 2.0, 2.0, 3.0]
+  forge-emerald-seconds: [60, 30, 22.5]
+  # 熔炉 II～V 的实际产钻间隔（秒），不叠加公共矿倍率。每颗基地钻石仅能拾取一次。
+  forge-diamond-seconds: [60, 45, 30, 15]
+  # 初始及 I～V 级的铁金产量系数。
+  forge-factors: [1.0, 1.5, 2.0, 2.0, 3.0, 4.0]
   # 每一处资源点的地面存量上限，捡起后可继续生成。
   limits:
     iron: 48
     gold: 16
-    diamond: 8
+    diamond: 12
     emerald: 4
     forge-emerald: 2
     forge-diamond: 4
@@ -101,6 +105,6 @@ fireball:
   break-radius: 0.60
 # 仅调整场内召唤的铁傀儡守卫的近战伤害，在护甲、保护附魔结算前生效。
 golem:
-  damage-multiplier: 0.75
+  damage-multiplier: 0.85
 # 除游戏指令外放行的命令名。请勿加入能改变背包、传送或创建物品的命令。
 allow-commands: [msg, tell, w, r, reply, help]

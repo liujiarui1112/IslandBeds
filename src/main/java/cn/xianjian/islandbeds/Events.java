@@ -426,8 +426,11 @@ final class Events implements Listener {
         if(craft&&upper){e.setCancelled(true);return;}
         boolean blocked=Gear.bound(e.getCurrentItem())||Gear.bound(e.getCursor())||
             (e.getHotbarButton()>=0&&Gear.bound(p.getInventory().getItem(e.getHotbarButton())));
-        if(blocked && (upper||raw<0||(!craft&&e.isShiftClick())||e.getClick()==ClickType.DROP||e.getClick()==ClickType.CONTROL_DROP))
-            e.setCancelled(true);
+        if(blocked && (upper||raw<0||(!craft&&e.isShiftClick())||e.getClick()==ClickType.DROP||e.getClick()==ClickType.CONTROL_DROP)){
+            e.setCancelled(true);return;
+        }
+        Match g=game(p);
+        g.member(p).team.vault.click(g,p,e);
     }
     private void watchVault(InventoryInteractEvent e){
         if(!(e.getWhoClicked() instanceof Player p)||!active(p))return;
@@ -462,6 +465,9 @@ final class Events implements Listener {
     @EventHandler public void drag(InventoryDragEvent e){
         if(!(e.getWhoClicked() instanceof Player p)||!managed(p.getWorld()))return;
         var top=e.getView().getTopInventory();
+        if(active(p)&&game(p).member(p).team.vault.owns(top)&&e.getRawSlots().stream().anyMatch(TeamVault::header)){
+            e.setCancelled(true);return;
+        }
         if(top.getHolder() instanceof Deliveries.Inbox||top.getHolder() instanceof Courier.Menu||top.getHolder() instanceof TaskMenu||top.getHolder() instanceof Shop.Menu ||top.getHolder() instanceof TeamVault.Index|| !active(p)||Gear.bound(e.getOldCursor())||
             (top.getType()==InventoryType.CRAFTING&&e.getRawSlots().stream().anyMatch(i->i<9||i==45)))e.setCancelled(true);
     }
@@ -506,8 +512,13 @@ final class Events implements Listener {
         if(attacker instanceof LargeFireball || attacker instanceof TNTPrimed){e.setCancelled(true);return;}
         Fighter owner=g.powers.owner(attacker);
         // Scale this particular melee roll once, before armor and the lethal-hit check.
-        if(attacker instanceof IronGolem && owner!=null && e.getCause()==EntityDamageEvent.DamageCause.ENTITY_ATTACK)
-            e.setDamage(e.getDamage()*g.rules.golemDamage);
+        if(attacker instanceof IronGolem golem && owner!=null && e.getCause()==EntityDamageEvent.DamageCause.ENTITY_ATTACK){
+            // A new player can enter melee range between two target scans.
+            if(!(target instanceof LivingEntity live)||!g.powers.permitTarget(attacker,live)){
+                e.setCancelled(true);return;
+            }
+            e.setDamage(e.getDamage()*g.powers.guardMeleeMultiplier(golem));
+        }
         if(!(target instanceof Player p)){
             if(g.fun.copies.strike(target,owner)){e.setCancelled(true);return;}
             if(Ui.kind(target).equals("guard")){

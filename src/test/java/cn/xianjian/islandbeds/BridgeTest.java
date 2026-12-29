@@ -26,6 +26,28 @@ class BridgeTest {
         for(int x:offsets)for(int z=-17;z<=-5;z++)floor.put(new Cell(x,60,z),Side.R);
         return floor;
     }
+    @Test void oneColumnOutsideTheCleanupZonePreservesEveryPathAndCorner(){
+        var zone=area();
+        assertTrue(zone.pathColumn(15,5));
+        assertFalse(zone.pathColumn(16,4));
+        var rng=new Random(2108);
+        for(int trial=0;trial<100;trial++){
+            var all=new HashMap<Cell,Side>();
+            for(int z=-45;z<=45;z++){
+                all.put(new Cell(-2,60,z),Side.R);
+                all.put(new Cell(3,60,z),Side.B);
+                all.put(new Cell(z,60,1),Side.Y);
+                if(z>3)all.put(new Cell(z,60,z),Side.G);
+            }
+            for(int j=0;j<420;j++)all.put(new Cell(rng.nextInt(-22,23),rng.nextInt(59,64),
+                rng.nextInt(-22,23)),rng.nextBoolean()?null:Side.values()[j%4]);
+            var nearby=new HashMap<Cell,Side>();
+            all.forEach((pos,side)->{if(zone.pathColumn(pos.x(),pos.z()))nearby.put(pos,side);});
+            var fullPlan=new BridgePaths(zone,all);
+            var localPlan=new BridgePaths(zone,nearby);
+            for(Side side:Side.values())assertEquals(fullPlan.route(side),localPlan.route(side),trial+" "+side);
+        }
+    }
     @Test void perimeterFollowsTheActualIslandAtAllHeights(){
         var zone=area();
         assertTrue(zone.middle(4,4));assertFalse(zone.middle(5,4));

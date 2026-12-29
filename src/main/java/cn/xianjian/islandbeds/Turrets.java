@@ -42,7 +42,7 @@ final class Turrets {
 
     Turrets(Match game){
         this.game=game;
-        homes=game.plugin.worlds.homes.get(game.map.id());
+        homes=game.layout.homes();
     }
     static boolean inRange(double dx,double dz){return dx*dx+dz*dz<=RANGE*RANGE;}
     static boolean fires(int elapsed){return elapsed>0&&elapsed<=LIFETIME&&elapsed%PERIOD==0;}

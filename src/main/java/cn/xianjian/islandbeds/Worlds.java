@@ -15,28 +15,29 @@ final class Worlds {
     static final String NS="islandbeds";
     private static final String STAMP=".islandbeds-round";
     private final JavaPlugin plugin;
-    final Map<String,Field> maps;
-    final Map<String,CenterZone> centers=new HashMap<>();
-    final Map<String,HomeIslands> homes=new HashMap<>();
-    final Map<Field.Base,TaskSites> taskSites=new HashMap<>();
-    private final Map<String,Template> templates=new HashMap<>();
+    final Map<String,Field> maps=Field.CATALOGUE;
+    record Layout(Template template,CenterZone center,HomeIslands homes,Map<Side,TaskSites> sites){}
     private final Map<UUID,Path> ephemeral=new HashMap<>();
     private Path namespaceDir;
 
-    Worlds(JavaPlugin plugin) throws IOException {
+    Worlds(JavaPlugin plugin) {
         this.plugin=plugin;
-        maps=Field.load(plugin);
-        for(var field:maps.values()){
-            Template generator=new Template(plugin,field.id(),field.waitingY());
-            templates.put(field.id(),generator);
-            var zone=generator.center(field);
-            for(var point:field.diamonds())if(zone.middle(point.x(),point.z()))
-                throw new IOException("中岛与钻石岛识别重叠 "+field.id());
-            centers.put(field.id(),zone);
-            var islands=new HomeIslands(field,zone);
-            homes.put(field.id(),islands);
-            for(var base:field.bases())taskSites.put(base,new TaskSites(base,islands,zone));
+    }
+    // A match owns all derived terrain. Seasonal variants can have identical
+    // base coordinates but different walkable surfaces and patrol routes.
+    Layout load(Field field) throws IOException {
+        var generator=new Template(plugin,field.id(),field.waitingY());
+        var zone=generator.center(field);
+        for(var point:field.diamonds())if(zone.middle(point.x(),point.z()))
+            throw new IOException("中岛与钻石岛识别重叠 "+field.id());
+        var islands=new HomeIslands(field,zone);
+        var sites=new EnumMap<Side,TaskSites>(Side.class);
+        for(var base:field.bases()){
+            var tasks=new TaskSites(base,islands,zone);
+            if(tasks.floor.size()<5)throw new IOException("基地任务点不足 "+field.id()+" "+base.color());
+            sites.put(base.color(),tasks);
         }
+        return new Layout(generator,zone,islands,Map.copyOf(sites));
     }
     static boolean managed(World w){
         return w!=null&&w.getKey().getNamespace().equals(NS)&&w.getKey().getKey().startsWith("round_");
@@ -80,9 +81,9 @@ final class Worlds {
             for(Path p:ds)if(!p.equals(path))removeOwned(p);
         }
     }
-    World arena(Field field) throws IOException {
+    World arena(Field field,Layout layout) throws IOException {
         String id="round_"+UUID.randomUUID().toString().replace("-","");
-        var w=create(id,templates.get(field.id()),Position.block(0,field.waitingY(),0));
+        var w=create(id,layout.template(),Position.block(0,field.waitingY(),0));
         var border=w.getWorldBorder();
         // Building, pearls and spectators use Field.inBounds. Keep the striped
         // border out of view at bases until the final shrinking phase.
@@ -101,9 +102,9 @@ final class Worlds {
         }
         return w;
     }
-    CompletableFuture<Void> prepare(World w,Field field){
+    CompletableFuture<Void> prepare(World w,Field field,Layout layout){
         var jobs=new ArrayList<CompletableFuture<?>>();
-        jobs.add(templates.get(field.id()).prepare(w,plugin));
+        jobs.add(layout.template().prepare(w,plugin));
         var seen=new HashSet<Long>();
         for(var base:field.bases())for(int i=0;i<4;i++){
             var at=base.puzzle(i,field.limit());
@@ -116,7 +117,6 @@ final class Worlds {
         }
         return CompletableFuture.allOf(jobs.toArray(CompletableFuture<?>[]::new));
     }
-    void removeCage(World w,Field field){templates.get(field.id()).clearWaitingRoom(w);}
     private boolean active(Path p) {return Bukkit.getWorld(new NamespacedKey(NS,p.getFileName().toString()))!=null;}
     void close(World w) {
         if(w==null || !managed(w) || Bukkit.getWorld(w.getUID())!=w)return;

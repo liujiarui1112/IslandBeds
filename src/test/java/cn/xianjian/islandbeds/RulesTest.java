@@ -98,8 +98,8 @@ final class RulesTest {
             assertEquals(1,simulate(r.emerald[i],r.emeraldSpeed,e));
             assertEquals(0,simulate(r.emerald[i],r.emeraldSpeed,e-1));
         }
-        for(int i=0;i<2;i++){
-            int t=new int[]{120,60}[i]*20;
+        for(int i=0;i<3;i++){
+            int t=new int[]{120,60,45}[i]*20;
             assertEquals(0,simulate(r.forgeEmerald[i],r.emeraldSpeed,t-1));
             assertEquals(1,simulate(r.forgeEmerald[i],r.emeraldSpeed,t));
         }
@@ -135,7 +135,10 @@ final class RulesTest {
     }
     @Test void forgeDiamondIntervalsAreFinalAndIndependentOfPublicRates()throws Exception{
         var r=defaults();
-        assertArrayEquals(new int[]{1200,900,600},r.forgeDiamond);assertEquals(4,r.forgeDiamondCap);
+        assertArrayEquals(new int[]{1200,900,600,300},r.forgeDiamond);assertEquals(4,r.forgeDiamondCap);
+        assertEquals(12,r.diamondCap);
+        assertEquals(720,simulate(r.iron,r.speeds[5],1200));
+        assertEquals(72,simulate(r.gold,r.speeds[5],1200));
         for(int n:r.forgeDiamond){
             assertEquals(0,simulate(n,Rules.UNIT,n-1));
             assertEquals(1,simulate(n,Rules.UNIT,n));
@@ -149,7 +152,25 @@ final class RulesTest {
     }
     @Test void requestedRotationOnly()throws Exception{
         var r=defaults();assertEquals(2,Rules.MIN);assertEquals(16,Rules.CAP);
-        assertEquals(List.of("jurassic","ashore","invasion","dreamgrove-v2","eastwood","build-site"),r.rotation);
+        var expected=List.of("mortuus","wrapped-up","santa-s-rush","treenan","planet-98","temple","artemis",
+            "carapace","snowkeep","daolong","enchanted","gingerbread","tigris","graveship","springtide","ashore",
+            "orientwood","relic","aquarium","usagi","pumpkin-bay","katsu","horizon","invasion","obelisk");
+        assertEquals(expected,r.rotation);
+        assertEquals(List.of("亡灵斗兽场","缤纷礼盒","圣诞雪橇","古树参天","98 号荒星","翠檐古刹","月神白殿","碧海归墟",
+            "雪覆石堡","盘龙古寨","魔菇仙境","糖霜姜饼屋","瑞虎贺岁","亡魂之舟","春意满园","灯塔引归帆","东风夜放花千树",
+            "失落古城","珊瑚鱼影","玉兔迎春","黑帆入港","决胜东瀛","天际悬城","星际入侵","雪域方尖碑"),
+            expected.stream().map(k->Field.CATALOGUE.get(k).name()).toList());
+        for(var f:Field.CATALOGUE.values())assertEquals(f.id(),Field.resolve(f.name()));
+        assertEquals("planet-98",Field.resolve("98-号荒星"));
+        assertEquals("planet-98",Field.resolve("98号荒星"));
+    }
+    @Test void upgradeRespectsCustomRotationsAndExpandsOldDefault(){
+        assertEquals(Rules.MAPS,Rules.rotationOf(List.of("jurassic","ashore","invasion","dreamgrove-v2","eastwood","build-site")));
+        assertEquals(Rules.MAPS,Rules.rotationOf(List.of("build-site")));
+        assertEquals(List.of("invasion","ashore"),Rules.rotationOf(List.of("invasion","eastwood","ashore","ashore")));
+        assertEquals(List.of("carapace","pumpkin-bay"),Rules.rotationOf(List.of("碧海归墟","Pumpkin Bay")));
+        assertThrows(IllegalArgumentException.class,()->Rules.rotationOf(List.of("typo")));
+        assertThrows(IllegalArgumentException.class,()->Rules.rotationOf(List.of()));
     }
     @Test void quickBridgeSettingsAreSeparateFromEconomy()throws Exception{
         var r=defaults();

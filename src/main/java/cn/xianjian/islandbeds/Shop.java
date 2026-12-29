@@ -122,7 +122,7 @@ final class Shop {
                 case ASSISTANT -> {
                     lines.add("§7每 "+cfg.storeEvery/20+" 秒将基地矿点 "+cfg.percent+"% 的资源存入队伍箱");
                     lines.add("§7收铁、金和升级后的钻石、绿宝石");
-                    lines.add("§7每页 54 格，满页自动扩容，按 F 翻页");
+                    lines.add("§7每页 "+TeamVault.CAPACITY+" 格，满页自动扩容，点击顶行玻璃翻页");
                     if(owned)lines.add("§f库存 "+Bases.stock(t,Material.IRON_INGOT)+" 铁 / "+Bases.stock(t,Material.GOLD_INGOT)+" 金");
                 }
                 case BRIDGE -> {
@@ -159,7 +159,7 @@ final class Shop {
                 if(i==3) {
                     var r=v.game.rules;
                     extra=" §8· §7铁金 ×"+compact((double)r.speeds[l+1]/r.speeds[0]);
-                    if(l>=1)extra+=" §b钻 "+(r.forgeDiamond[l-1]/20)+"s";
+                    if(l>=1)extra+=" §b钻 "+compact(r.forgeDiamond[l-1]/20.0)+"s";
                     if(l>=2)extra+=" §a绿 "+compact(r.forgeEmerald[l-2]*Rules.UNIT/(20.0*r.emeraldSpeed))+"s";
                 }
                 lore.add((l<current?"§a✓ ":l==current?"§e➜ ":"§8· ")+Rules.ROMAN[l]+"   "+costs.get(l)+" 钻石"+extra);

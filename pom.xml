@@ -3,10 +3,10 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>cn.xianjian</groupId>
   <artifactId>IslandBeds</artifactId>
-  <version>2.0.1</version>
+  <version>2.1.0</version>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <project.build.outputTimestamp>2026-12-26T00:00:00Z</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-12-29T00:00:00Z</project.build.outputTimestamp>
     <maven.compiler.release>25</maven.compiler.release>
   </properties>
   <repositories>

@@ -23,7 +23,7 @@ final class BaseTasks {
         void refresh(int age){round=new BaseRound(age,souls,ThreadLocalRandom.current());}
     }
     BaseTasks(Match g){
-        game=g;homes=g.plugin.worlds.homes.get(g.map.id());
+        game=g;homes=g.layout.homes();
     }
     String ownerName(BaseRound round){return game.roster.get(round.owner()).name;}
     void start(){

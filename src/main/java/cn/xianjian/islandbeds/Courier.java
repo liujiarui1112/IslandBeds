@@ -10,7 +10,7 @@ import org.bukkit.inventory.meta.SkullMeta;
 /** The menu only previews items. Expense and delivery are committed on the same
  * game tick from a freshly checked storage snapshot, never from a GUI item. */
 final class Courier {
-    static final int LIMIT=5, CHANNEL=60, COOLDOWN=600;
+    static final int LIMIT=5, CHANNEL=60, COOLDOWN=15*20;
     private final Match game;
     private record Order(ItemStack sample,int amount,int due,Fighter recipient){}
     private final Map<Fighter,Order> orders=new HashMap<>();
@@ -57,7 +57,7 @@ final class Courier {
         private void draw(){
             inv.clear();
             inv.setItem(0,Ui.icon(Material.WRITABLE_BOOK,"§e先选收件处，再点背包里的货物",
-                "§7每次同一种物品 1～5 个，附魔须相同","§7打包 3 秒，受伤中断，起飞后冷却 30 秒",
+                "§7每次同一种物品 1～5 个，附魔须相同","§7打包 3 秒，受伤中断，起飞后冷却 "+COOLDOWN/20+" 秒",
                 "§7飞行速度每秒 4 格，队友右键鹦鹉收件","§7队友阵亡、离场或到达 60 秒后转送队伍箱"));
             inv.setItem(2,Ui.icon(Material.CHEST,recipient==null?"§a✔ 基地队伍箱":"§e基地队伍箱","§7抵达基地后自动入箱"));
             for(var en:destinations.entrySet()){
@@ -145,7 +145,7 @@ final class Courier {
             }
             bag.setStorageContents(after);
             f.courierUntil=game.age+COOLDOWN;
-            Ui.ok(p,"快递已起飞 × "+order.amount+" · 寄往 "+(order.recipient==null?"队伍箱":order.recipient.name)+" · 冷却 30 秒");
+            Ui.ok(p,"快递已起飞 × "+order.amount+" · 寄往 "+(order.recipient==null?"队伍箱":order.recipient.name)+" · 冷却 "+COOLDOWN/20+" 秒");
         }
     }
     void clear(){orders.clear();flights.clear();}

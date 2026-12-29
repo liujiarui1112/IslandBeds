@@ -10,6 +10,13 @@ import java.util.*;
 final class Resources {
     private final Match game;
     private final List<Node> nodes=new ArrayList<>();
+    private final PublicGroup diamonds,emeralds;
+    // A single pickup pass runs on the server thread. Positions are stable during
+    // this pass, but earlier currencies can fill the last free inventory slot.
+    private record Picker(Player player,Squad team,double x,double y,double z){}
+    private final List<Picker> pickers=new ArrayList<>(Rules.CAP);
+    private final List<Picker> sharing=new ArrayList<>(4);
+    private boolean sampled;
     Resources(Match game) {
         this.game=game;
         var cfg=game.rules;
@@ -20,10 +27,54 @@ final class Resources {
             nodes.add(new Node(forge.clone().add(0,.16,-.22),team,Material.EMERALD,cfg.forgeCap));
             nodes.add(new Node(forge.clone().add(0,.16,.22),team,Material.DIAMOND,cfg.forgeDiamondCap));
         }
-        for(Field.Point p:game.map.diamonds())nodes.add(new Node(p.at(game.world).add(0,1.13,0),null,Material.DIAMOND,cfg.diamondCap));
-        for(Field.Point p:game.map.emeralds())nodes.add(new Node(p.at(game.world).add(0,1.13,0),null,Material.EMERALD,cfg.emeraldCap));
+        diamonds=new PublicGroup(game.map.diamonds(),Material.DIAMOND,cfg.diamondCap,PublicMineCycle.DIAMONDS,0,cfg.diamond,cfg.speeds[0]);
+        emeralds=new PublicGroup(game.map.emeralds(),Material.EMERALD,cfg.emeraldCap,PublicMineCycle.EMERALDS,1,cfg.emerald,cfg.emeraldSpeed);
     }
-    void tick(){for(var node:nodes)node.tick();}
+    private final class PublicGroup implements java.util.function.IntUnaryOperator {
+        final int first,offset;
+        final int[] periods;
+        final long speed;
+        final PublicMineCycle cycle;
+        int tier;
+        PublicGroup(List<Field.Point> sites,Material item,int cap,int quota,int offset,int[] periods,long speed){
+            this.first=nodes.size();this.offset=offset;this.periods=periods;this.speed=speed;
+            cycle=new PublicMineCycle(sites.size(),quota,java.util.random.RandomGenerator.getDefault());
+            for(var p:sites){
+                var node=new Node(p.at(game.world).add(0,1.13,0),null,item,cap);
+                node.group=this;node.index=nodes.size()-first;
+                nodes.add(node);
+            }
+        }
+        @Override public int applyAsInt(int i){
+            var node=nodes.get(first+i);
+            return node.cap-node.amount;
+        }
+        void tick(){
+            int[] events=game.rules.events;
+            tier=game.age>=events[offset+2]?2:game.age>=events[offset]?1:0;
+            cycle.tick(periods[tier],speed,this);
+        }
+    }
+    void tick(){
+        diamonds.tick();emeralds.tick();
+        try{
+            for(var node:nodes)node.tick();
+        }finally{
+            sampled=false;
+            pickers.clear();
+            sharing.clear();
+        }
+    }
+    private void samplePickers(){
+        if(sampled)return;
+        for(Fighter f:game.roster.values()){
+            if(!f.alive())continue;
+            Player p=f.online();
+            if(p==null||p.getWorld()!=game.world)continue;
+            pickers.add(new Picker(p,f.team,p.getX(),p.getY(),p.getZ()));
+        }
+        sampled=true;
+    }
     void clear(){for(var node:nodes)node.clear();nodes.clear();}
     private final class Node {
         final Location at;
@@ -32,6 +83,8 @@ final class Resources {
         final Rules.Clock clock=new Rules.Clock();
         final BaseSettings.Share share=new BaseSettings.Share();
         final int cap;
+        PublicGroup group;
+        int index;
         int amount;
         Item visual;
         TextDisplay label;
@@ -54,10 +107,11 @@ final class Resources {
             }
         }
         void tick(){
-            int period,tier=0;
+            int count;
             var rules=game.rules;
-            long speed=currency==Material.EMERALD?rules.emeraldSpeed:rules.speeds[0];
             if(base!=null) {
+                int period;
+                long speed=rules.emeraldSpeed;
                 if(currency==Material.DIAMOND) {
                     if(base.forge<2)return;
                     period=rules.forgeDiamond[base.forge-2];
@@ -69,15 +123,11 @@ final class Resources {
                     period=currency==Material.IRON_INGOT?rules.iron:rules.gold;
                     speed=rules.speeds[base.forge];
                 }
-            } else if(currency==Material.DIAMOND) {
-                tier=game.age>=rules.events[2]?2:game.age>=rules.events[0]?1:0;
-                period=rules.diamond[tier];
+                count=clock.tick(period,speed);
             } else {
-                tier=game.age>=rules.events[3]?2:game.age>=rules.events[1]?1:0;
-                period=rules.emerald[tier];
+                count=group.cycle.due(index);
             }
             int before=amount;
-            int count=clock.tick(period,speed);
             amount=Math.min(cap,amount+count);
             if(amount>0 && ((game.age&1)==0 || count>0))take();
             if(base!=null && !base.eliminated && amount>0 && base.assistantStart>=0 &&
@@ -100,43 +150,44 @@ final class Resources {
             }
             if(base==null && (game.age==1 || game.age%5==0 || before!=amount)) {
                 String name=currency==Material.DIAMOND?"§b§l钻石":"§a§l绿宝石";
-                int secs=(clock.remaining(period,speed)+19)/20;
+                int secs=group.cycle.seconds();
                 String status=amount>=cap?"§e已满 "+amount+"/"+cap:"§f"+secs+" 秒 §8· §7"+amount+"/"+cap;
-                String text=name+" "+Rules.ROMAN[tier]+"\n"+status;
+                String text=name+" "+Rules.ROMAN[group.tier]+group.cycle.label()+"\n"+status;
                 if(!previous.equals(text)){label.text(Ui.c(text));previous=text;}
             }
         }
         void take() {
-            Fighter near=null; double best=Double.MAX_VALUE;
+            samplePickers();
+            Picker near=null;
+            double best=Double.MAX_VALUE;
+            int room=0;
             boolean shared=base!=null&&game.rules.split&&(currency==Material.IRON_INGOT||currency==Material.GOLD_INGOT);
             double cx=base==null?at.getX():base.base.forge().x()+.5;
             double cz=base==null?at.getZ():base.base.forge().z()+.5;
-            List<Fighter> nearby=null;
-            for(Fighter f:game.roster.values()){
-                if(!f.alive())continue;
-                Player p=f.online();if(p==null||p.getWorld()!=game.world)continue;
-                Location l=p.getLocation();
-                double dx=cx-l.getX(),dz=cz-l.getZ(),dy=at.getY()-l.getY();
-                double r=dx*dx+dz*dz;
+            if(shared)sharing.clear();
+            for(int i=0;i<pickers.size();i++){
+                Picker candidate=pickers.get(i);
+                double dy=at.getY()-candidate.y;
                 if(dy>1.85||dy< -1.18)continue;
+                double dx=cx-candidate.x,dz=cz-candidate.z;
+                double r=dx*dx+dz*dz;
                 // A teammate in the 2-block ring receives a share, but never starts the pickup.
-                if(shared&&r<=4){
-                    if(nearby==null)nearby=new ArrayList<>(4);
-                    nearby.add(f);
+                if(shared&&r<=4)sharing.add(candidate);
+                if(r<=(base==null?1.45:1.0)&&r<best){
+                    int free=Gear.room(candidate.player,currency);
+                    if(free>0){near=candidate;best=r;room=free;}
                 }
-                if(r<=(base==null?1.45:1.0)&&r<best&&Gear.room(p,currency)>0){near=f;best=r;}
             }
             if(near==null)return;
-            Player winner=near.online();
-            int received=add(winner,amount);
+            int received=add(near.player,Math.min(amount,room));
             if(received==0)return;
             amount-=received;
-            if(shared&&nearby!=null) {
-                for(Fighter f:nearby) if(f!=near && f.team==near.team) add(f.online(),received);
+            if(shared)for(Picker mate:sharing){
+                if(mate!=near&&mate.team==near.team)
+                    add(mate.player,Math.min(received,Gear.room(mate.player,currency)));
             }
         }
-        private int add(Player player,int n) {
-            int accepted=Math.min(n,Gear.room(player,currency));
+        private int add(Player player,int accepted) {
             if(accepted<=0)return 0;
             var extra=player.getInventory().addItem(new ItemStack(currency,accepted));
             for(var left:extra.values())accepted-=left.getAmount();

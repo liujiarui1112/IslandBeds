@@ -26,6 +26,9 @@ public final class IslandBeds extends JavaPlugin {
         try{
             saveDefaultConfig();
             rules=new Rules(getConfig());
+            var configured=getConfig().getStringList("rotation");
+            if(!configured.equals(List.of("all"))&&!configured.equals(rules.rotation))
+                getLogger().info("已按内置地图清单匹配轮换，共 "+rules.rotation.size()+" 张，保留原 config.yml。");
             worlds=new Worlds(this);
             records=new Records(this);
             sessions=new Sessions(this);
@@ -216,20 +219,52 @@ public final class IslandBeds extends JavaPlugin {
     }
     private static String interval(int ticks,long speed){return Shop.compact((double)ticks*Rules.UNIT/(20*speed));}
     private static String intervals(int[] ticks,long speed){return String.join(" / ",Arrays.stream(ticks).mapToObj(t->interval(t,speed)).toList());}
+    private static String publicRate(int sites,int quota,int[] periods,long speed){
+        String extra=PublicMineCycle.describe(sites,quota);
+        String timing=intervals(periods,speed*PublicMineCycle.factor(sites,quota));
+        return "§f"+timing+" 秒 §8· §7"+(extra.isEmpty()?"每点各 1 颗":extra);
+    }
     void rates(CommandSender s){
-        Ui.say(s,"§f每个资源点 §8· §7按每秒 20 游戏刻折算，满存量后暂停掉落");
+        Match m=s instanceof Player p?match(p):null;
+        int diamonds=m==null?PublicMineCycle.DIAMONDS:m.map.diamonds().size();
+        int emeralds=m==null?PublicMineCycle.EMERALDS:m.map.emeralds().size();
+        Ui.say(s,"§f"+(m==null?"标准地图":m.map.name())+" §8· §7I / II / III，矿点满后暂停掉落");
         s.sendMessage(Ui.c("§f铁 §e"+Shop.compact(1200.0*rules.multiplier/rules.iron)+"§7/分    §6金 §e"+Shop.compact(1200.0*rules.multiplier/rules.gold)+"§7/分    §8· §7未升级基地"));
-        s.sendMessage(Ui.c("§b钻石  §f"+intervals(rules.diamond,rules.speeds[0])+" 秒    §8· §7I / II / III"));
-        s.sendMessage(Ui.c("§a绿宝石  §f"+intervals(rules.emerald,rules.emeraldSpeed)+" 秒    §8· §7I / II / III"));
-        s.sendMessage(Ui.c("§b基地钻石  §f"+intervals(rules.forgeDiamond,Rules.UNIT)+" 秒    §8· §7熔炉 II / III / IV"));
+        s.sendMessage(Ui.c("§b钻石  "+publicRate(diamonds,PublicMineCycle.DIAMONDS,rules.diamond,rules.speeds[0])+" §8· §7每岛上限 "+rules.diamondCap));
+        s.sendMessage(Ui.c("§a绿宝石  "+publicRate(emeralds,PublicMineCycle.EMERALDS,rules.emerald,rules.emeraldSpeed)));
+        if(m==null)s.sendMessage(Ui.c("§7绿宝石单点间隔减半，三点每轮随机选两处。"));
+        s.sendMessage(Ui.c("§b基地钻石  §f"+intervals(rules.forgeDiamond,Rules.UNIT)+" 秒    §8· §7熔炉 II / III / IV / V"));
         s.sendMessage(Ui.c("§7基地铁金 §f"+(rules.split?"内圈 1 格拾取，2 格内同队共享":"普通拾取")+" §8· §7钻石和绿宝石不共享"));
-        s.sendMessage(Ui.c("§a基地绿宝石  §f"+intervals(rules.forgeEmerald,rules.emeraldSpeed)+" 秒    §8· §7熔炉 III / IV"));
+        s.sendMessage(Ui.c("§a基地绿宝石  §f"+intervals(rules.forgeEmerald,rules.emeraldSpeed)+" 秒    §8· §7熔炉 III / IV / V"));
+    }
+    private static final int MAPS_PER_PAGE=5;
+    private int pages(){return Math.ceilDiv(rules.rotation.size(),MAPS_PER_PAGE);}
+    private void showMaps(CommandSender sender,String input){
+        int page=1;
+        if(!input.isBlank()){
+            try{page=Integer.parseInt(input);}catch(NumberFormatException ignored){page=0;}
+        }
+        if(page<1||page>pages()){Ui.say(sender,"§e/bw maps <页码> §7· 1～"+pages());return;}
+        int first=(page-1)*MAPS_PER_PAGE;
+        Ui.say(sender,"§e轮换地图 §f"+rules.rotation.size()+" 张 §8· §7第 "+page+"/"+pages()+" 页");
+        for(int i=first;i<Math.min(first+MAPS_PER_PAGE,rules.rotation.size());i++){
+            String id=rules.rotation.get(i);
+            String suffix=sender.hasPermission(ADMIN)?"  §8"+id:"";
+            sender.sendMessage(Ui.c(" §7"+(i+1)+". §f"+worlds.maps.get(id).name()+suffix));
+        }
+        if(pages()>1){
+            var links=Ui.c(" ");
+            if(page>1)links=links.append(Ui.link("上一页","/bw maps "+(page-1),"上一页地图")).append(Ui.c("  "));
+            if(page<pages())links=links.append(Ui.link("下一页","/bw maps "+(page+1),"下一页地图"));
+            sender.sendMessage(links);
+        }
     }
     @Override public boolean onCommand(CommandSender sender,Command cmd,String label,String[] args){
         String sub=args.length==0?"lobby":args[0].toLowerCase(Locale.ROOT);
-        String id=args.length<2?"":String.join("-",Arrays.copyOfRange(args,1,args.length)).toLowerCase(Locale.ROOT);
+        String argument=args.length<2?"":String.join("-",Arrays.copyOfRange(args,1,args.length)).toLowerCase(Locale.ROOT);
+        String id=switch(sub){case "next","start","stop" -> Field.resolve(argument);default -> argument;};
         if(sub.equals("help")){help(sender);return true;}
-        if(sub.equals("maps")){Ui.say(sender,"§e轮换地图 §7· §f"+String.join(" §8/ §f",rules.rotation.stream().map(k->worlds.maps.get(k).name()).toList()));return true;}
+        if(sub.equals("maps")){showMaps(sender,id);return true;}
         if(sub.equals("rates")){rates(sender);return true;}
         if(sub.equals("status")){
             Match q=queue();
@@ -251,7 +286,7 @@ public final class IslandBeds extends JavaPlugin {
         if(Set.of("start","stop","next").contains(sub)){
             if(!sender.hasPermission(ADMIN)){Ui.say(sender,"§c没有比赛管理权限。");return true;}
             if(sub.equals("next")){
-                if(!rules.rotation.contains(id)){Ui.say(sender,"§7可用地图  "+String.join(", ",rules.rotation));return true;}
+                if(!rules.rotation.contains(id)){Ui.say(sender,"§e/bw next <中文名或地图 ID> §7· /bw maps 查看轮换地图");return true;}
                 if(games.stream().anyMatch(g->g.map.id().equals(id))){Ui.say(sender,"§e该地图已有场次。");return true;}
                 cursor=rules.rotation.indexOf(id);saveRotation();
                 Ui.say(sender,"§a下一批新建队列使用 "+worlds.maps.get(id).name()+"，当前排队不变。");return true;
@@ -331,6 +366,8 @@ public final class IslandBeds extends JavaPlugin {
             var options=args.length==2?List.of("npc","lobby"):args.length==3?List.of("set","show","remove"):List.<String>of();
             return options.stream().filter(o->o.startsWith(args[args.length-1].toLowerCase(Locale.ROOT))).toList();
         }
+        if(args.length==2&&args[0].equalsIgnoreCase("maps"))
+            return java.util.stream.IntStream.rangeClosed(1,pages()).mapToObj(Integer::toString).filter(s->s.startsWith(args[1])).toList();
         List<String> list=args.length==1?ops:args.length==2&&admin&&List.of("next","stop","start").contains(args[0])?rules.rotation:List.of();
         return list.stream().filter(o->o.startsWith(args[args.length-1].toLowerCase(Locale.ROOT))).toList();
     }

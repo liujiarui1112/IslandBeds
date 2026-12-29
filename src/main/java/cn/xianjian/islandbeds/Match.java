@@ -14,6 +14,7 @@ final class Match {
     final IslandBeds plugin;
     final Rules rules;
     final Field map;
+    final Worlds.Layout layout;
     final World world;
     final Map<UUID,Fighter> roster=new LinkedHashMap<>();
     final EnumMap<Side,Squad> teams=new EnumMap<>(Side.class);
@@ -25,19 +26,23 @@ final class Match {
     private Resources resources;
     private WorldBorder battleBorder;
     private int countdown=-1,emptyTicks,finishTicks,stage;
+    private TeamDraft<UUID> draft;
+    private int sizeFactor=SizeLearning.ONE;
+    private final Set<UUID> withdrawn=new HashSet<>();
     int age;
     volatile Phase phase=Phase.WAITING;
     boolean ready;
     Match(IslandBeds plugin,Field map)throws Exception {
         this.plugin=plugin;this.rules=plugin.rules;this.map=map;
         for(var base:map.bases())teams.put(base.color(),new Squad(base,rules.base));
-        world=plugin.worlds.arena(map);
+        layout=plugin.worlds.load(map);
+        world=plugin.worlds.arena(map,layout);
         fun=new FunItems(this);
         powers=new Powers(this);
         bases=new Bases(this);
         tasks=new BaseTasks(this);
         spirits=new SpiritGames(this);
-        plugin.worlds.prepare(world,map).whenComplete((ok,error)->plugin.later(()->{
+        plugin.worlds.prepare(world,map,layout).whenComplete((ok,error)->plugin.later(()->{
             if(phase==Phase.CLOSED)return;
             if(error!=null) {
                 plugin.getLogger().log(Level.SEVERE,"地图加载失败 "+map.name(),error);abort();return;
@@ -46,7 +51,8 @@ final class Match {
             spirits.duels.arena.build();
             ready=true;
             forPlayers(p->{Ui.bar(p,"");panel(p);});
-            plugin.getLogger().info("地图就绪 "+map.name()+" · 4 个基地、6 个公共资源点、16 个记忆赛场地、1 个共享决斗圆环");
+            plugin.getLogger().info("地图就绪 "+map.name()+" · 4 个基地、"+map.diamonds().size()+" 个钻石点、"+
+                    map.emeralds().size()+" 个绿宝石点、16 个记忆赛场地、1 个共享决斗圆环");
         }));
     }
     Fighter member(Player p){return p==null?null:roster.get(p.getUniqueId());}
@@ -109,6 +115,7 @@ final class Match {
     }
     private void refreshCountdown(){
         if(phase!=Phase.WAITING)return;
+        draft=null;
         int n=roster.size(),old=countdown;
         countdown=rules.countdown(n,old);
         if(!Rules.manual(n)||old>=0&&n<Rules.AUTO_MIN){
@@ -161,6 +168,12 @@ final class Match {
             emptyTicks=0;
             if(!ready)return;
             if(Rules.manual(roster.size())&&votes()==roster.size()){start();return;}
+            // Take the roster snapshot on the server thread. The worker has
+            // no player, world or plugin references and never changes the clock.
+            if(countdown>1&&countdown<=60&&roster.size()>Rules.SIDES&&draft==null){
+                draft=new TeamDraft<>(roster.keySet(),id->plugin.records.get(id).history());
+                Bukkit.getScheduler().runTaskAsynchronously(plugin,draft);
+            }
             if(countdown>0 && countdown%20==0){
                 int s=countdown/20;
                 if(s<=5||s%10==0)forPlayers(p->{
@@ -239,8 +252,11 @@ final class Match {
             });
             refreshCountdown();return;
         }
-        var draw=TeamBalancer.draw(roster.keySet(),id->plugin.records.get(id).ratingHundredths(),
-            java.util.concurrent.ThreadLocalRandom.current());
+        var draw=TeamDraft.finish(draft,roster.keySet(),id->plugin.records.get(id).history());
+        // Lock after final seat checks. Another arena can settle while this
+        // game is in progress; it cannot change this match's multiplier.
+        sizeFactor=plugin.records.sizeFactor(draw.size());
+        draft=null;
         int[] count=new int[Rules.SIDES];
         draw.forEach((id,i)->{
             Fighter f=roster.get(id);
@@ -260,8 +276,9 @@ final class Match {
                 t.headData=t.base.head().block(world).getBlockData();
                 t.vault.deposit(plugin.shop.catalog.starterEgg());
             }
-            vendor(t.base.items(),"items","§6§l物品商店");
-            vendor(t.base.upgrades(),"upgrades","§b§l团队增益 §8· §6§l基地任务");
+            vendor(t.base.items(),"items","§6§l物品商店\n§f右键购买");
+            // Keep each line within the narrowest shop window, including at an angle.
+            vendor(t.base.upgrades(),"upgrades","§b§l团队增益\n§6§l基地任务\n§f右键打开");
         }
         tasks.start();
         resources=new Resources(this);
@@ -281,13 +298,13 @@ final class Match {
             Ui.say(p,"§7紫色潜影盒通向私人仓库。无床阵亡可玩记忆赛和决斗。");
             Ui.say(p,"§7手持羊毛 §e左键切换快速搭路§7。开启后右键沿所点的面铺至多 §f"+(rules.bridgeExtra+1)+" §7格，只扣 1 块。");
         }
-        plugin.worlds.removeCage(world,map);
+        layout.template().clearWaitingRoom(world);
         forPlayers(this::panel);
         plugin.getLogger().info("开局 "+map.name()+" · "+roster.size()+" 人 · "+teams.values().stream().map(this::remaining).toList());
     }
     private void vendor(Field.Stall stall,String kind,String label) {
         Ui.npc(stall.at(world),kind);
-        Ui.label(stall.label(world),label+"\n§f右键购买");
+        Ui.label(stall.label(world),label);
     }
     private void spawn(Player p,Fighter f,boolean first) {
         f.beginLife(age);
@@ -605,7 +622,10 @@ final class Match {
     }
     private void record(Fighter f,boolean win) {
         if(f.scored||f.team==null)return;f.scored=true;
-        plugin.records.get(f.id).addGame(win,f.beds,f.partialBedPoints,f.finals,f.kills,f.deaths);
+        // Keep the original lineup, including teammates who left or went offline.
+        UUID[] teammates=roster.values().stream().filter(other->other!=f&&other.team==f.team)
+            .map(other->other.id).toArray(UUID[]::new);
+        plugin.records.get(f.id).addWeighted(sizeFactor,win,f.beds,f.partialBedPoints,f.finals,f.kills,f.deaths,teammates);
         plugin.records.save(f.id);
     }
     private void finish(Squad winner) {
@@ -621,6 +641,12 @@ final class Match {
             plugin.reserved.remove(f.id,this);
             record(f,f.team==winner&&!f.left&&!f.offline);
         }
+        // Only learn after normal settlement, never on unqueue or abort.
+        // Natural eliminations count even after leaving spectator mode.
+        Map<UUID,Long> completed=new LinkedHashMap<>();
+        for(Fighter f:roster.values())if(!withdrawn.contains(f.id))
+            completed.put(f.id,MatchRating.points(f.beds,f.partialBedPoints,f.finals,f.kills));
+        plugin.records.learn(roster.size(),completed);
         forPlayers(p->{
             Fighter f=member(p);
             boolean won=f.team==winner;
@@ -640,6 +666,8 @@ final class Match {
 
     void leave(Player p,boolean disconnect){
         Fighter f=member(p);if(f==null||f.left)return;
+        // A forfeit can immediately trigger finish() inside death().
+        if(phase==Phase.RUNNING&&f.remains())withdrawn.add(f.id);
         fun.leave(f,p);
         tasks.leave(p);
         spirits.leave(p,f);
@@ -680,6 +708,7 @@ final class Match {
             !f.out&&!f.team.bed.standing()&&!f.pendingRevival)return false;
         if(!plugin.sessions.capture(p))return false;
         plugin.reserved.remove(f.id,this);plugin.current.put(f.id,this);f.offline=false;
+        withdrawn.remove(f.id);
         plugin.sessions.panel(p).prepare(f,roster.values());
         fun.masks.hideFor(p);
         powers.turrets.restoreOutlines(p);

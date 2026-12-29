@@ -6,7 +6,7 @@
 
 ## 2.x 玩法说明
 
-[v2.0.1 手册（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.1/IslandBeds-2.0.1-Guide-zh-CN.docx) · [v2.0.0 手册（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.0/IslandBeds-2.0.0-Guide-zh-CN.docx)
+[v2.1.0 手册（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.1.0/IslandBeds-2.1.0-Guide-zh-CN.docx) · [v2.0.1 手册（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.1/IslandBeds-2.0.1-Guide-zh-CN.docx) · [v2.0.0 手册（Word）](https://github.com/liujiarui1112/IslandBeds/releases/download/v2.0.0/IslandBeds-2.0.0-Guide-zh-CN.docx)
 
 ## 1.x 历史文档
 

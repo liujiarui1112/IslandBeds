@@ -30,7 +30,8 @@ final class ShopUpgradeTest {
         for(var change:ShopUpgrade.Change.values())assertEquals(change.after,shop.getList(change.key),change.key);
         assertEquals(List.of("EMERALD",1,1),shop.getList("items.bridge"));
         assertTrue(ShopUpgrade.apply(shop).isEmpty());
-        assertEquals(2,shop.getInt("shop-version"));
+        assertEquals(3,shop.getInt("shop-version"));
+        assertEquals(10,shop.getInt("facilities.assistant"));
     }
 
     private static String added(String spaces,String nl) {
@@ -148,10 +149,26 @@ final class ShopUpgradeTest {
         assertThrows(IllegalArgumentException.class,()->new BaseSettings(config));
     }
 
+    @Test void oldGuardDefaultsUpgradeOnceWithoutChangingTheSavedConfiguration()throws Exception {
+        var saved=BaseTest.read("/config.yml");
+        saved.setDefaults(BaseTest.read("/config.yml"));
+        for(Integer version:new Integer[]{null,1,2,3}){
+            saved.set("config-version",version);
+            saved.set("golem.damage-multiplier",.75);
+            for(int restart=0;restart<2;restart++)assertEquals(.85,new Rules(saved).golemDamage);
+            assertEquals(.75,saved.getDouble("golem.damage-multiplier"));
+            for(double custom:new double[]{0,.5,.76,1,1.5}){
+                saved.set("golem.damage-multiplier",custom);
+                assertEquals(custom,new Rules(saved).golemDamage);
+            }
+        }
+    }
     @Test void golemDamageDefaultsAndExplicitConfigAreValidated()throws Exception {
         var c=BaseTest.read("/config.yml");
-        assertEquals(.75,new Rules(c).golemDamage);
+        assertEquals(.85,new Rules(c).golemDamage);
         c.set("golem.damage-multiplier",null);
+        assertEquals(.85,new Rules(c).golemDamage);
+        c.set("golem.damage-multiplier",.75);
         assertEquals(.75,new Rules(c).golemDamage);
         c.set("golem.damage-multiplier",1.0);
         assertEquals(1.0,new Rules(c).golemDamage);

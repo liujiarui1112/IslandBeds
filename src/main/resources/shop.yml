@@ -57,15 +57,15 @@ upgrades:
   sharp: [8]
   protection: [5, 10, 20, 30]
   haste: [4, 6]
-  forge: [4, 8, 12, 16]
+  forge: [4, 8, 12, 16, 20]
   heal: [3]
   traps: [1, 2, 4]
 
 # 基地设施每队每局各买一次，单位为钻石。旧版价格文件缺少这部分时使用以下默认值。
 facilities:
-  assistant: 8
+  assistant: 10
   bridge: 12  # 工程师助手
   recall: 12
 
-# 保留版本标记，手动调整的烈焰弹价格将在后续启动时沿用。
-shop-version: 2
+# 保留版本标记，手动调整的价格将在后续启动时沿用。
+shop-version: 3
